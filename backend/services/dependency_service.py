@@ -1,6 +1,16 @@
-from services.npm_service import get_package_version
+from services.npm_service import (
+    get_package_version,
+    get_downloads
+)
 from services.vulnerability_service import get_vulnerabilities
-from services.scoring_service import calculate_trust_score
+from services.scoring_service import (
+    calculate_trust_score,
+    calculate_maintenance_score,
+    calculate_popularity_score,
+    calculate_dependency_health_score,
+    generate_explanation
+)
+from services.remediation_service import generate_remediation
 
 async def scan_dependencies(dependencies):
     results = []
@@ -57,13 +67,43 @@ async def scan_dependencies(dependencies):
         else:
             risk = "safe"
 
+        maintenance_score = calculate_maintenance_score(package)
+
+        downloads = await get_downloads(package_name)
+
+        popularity_score = calculate_popularity_score(
+            downloads
+        )
+
+        dependency_health_score = calculate_dependency_health_score(
+            package
+        )
+
         trust_score = calculate_trust_score(
             critical,
             high,
             moderate,
             low,
             bool(package.get("repository")),
-            bool(package.get("maintainers"))
+            bool(package.get("maintainers")),
+            maintenance_score,
+            popularity_score,
+            dependency_health_score
+        )
+
+        explanation = generate_explanation(
+            critical,
+            high,
+            moderate,
+            low,
+            trust_score["maintenance_score"],
+            trust_score["popularity_score"],
+            trust_score["dependency_health_score"],
+            downloads
+        )
+
+        remediation = generate_remediation(
+            vulnerabilities
         )
 
         results.append({
@@ -72,6 +112,13 @@ async def scan_dependencies(dependencies):
             "risk": risk,
             "trust_score": trust_score["trust_score"],
             "trust_risk": trust_score["risk"],
+            "vulnerability_score": trust_score["vulnerability_score"],
+            "maintenance_score": trust_score["maintenance_score"],
+            "popularity_score": trust_score["popularity_score"],
+            "dependency_health_score": trust_score["dependency_health_score"],
+            "downloads": downloads,
+            "explanation": explanation,
+            "remediation": remediation,
             "total_vulnerabilities": len(vulnerabilities),
             "total_vulnerabilities": len(vulnerabilities),
             "critical": critical,

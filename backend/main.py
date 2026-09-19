@@ -5,6 +5,7 @@ from services.npm_service import get_package,get_package_version
 from services.security_service import analyze_package
 from services.vulnerability_service import get_vulnerabilities
 from services.dependency_service import scan_dependencies
+from services.project_service import calculate_project_score
 
 app = FastAPI()
 
@@ -299,12 +300,17 @@ async def upload_package(
     else:
         risk = "safe"
 
+    project_score = calculate_project_score(results)
+
+
     response = {
         "project": {
             "name": package_data.get("name", "Unnamed Project"),
             "total_dependencies": len(results),
             "total_vulnerabilities": total,
-            "risk": risk
+            "risk": risk,
+            "trust_score": project_score["trust_score"],
+            "confidence": project_score["confidence"]
         },
         "severity": {
             "critical": critical,

@@ -1,40 +1,238 @@
-def calculate_trust_score(
+import math
+from datetime import datetime, timezone
+
+
+def calculate_maintenance_score(package):
+    score = 0
+
+    if package.get("repository"):
+        score += 30
+
+    if package.get("maintainers"):
+        score += 30
+
+    time_data = package.get("time", {})
+    modified = time_data.get("modified")
+
+    if modified:
+        try:
+            modified_date = datetime.fromisoformat(
+                modified.replace("Z", "+00:00")
+            )
+
+            now = datetime.now(timezone.utc)
+
+            days_since_modified = (
+                now - modified_date
+            ).days
+
+            if days_since_modified <= 180:
+                score += 40
+            elif days_since_modified <= 365:
+                score += 25
+            elif days_since_modified <= 730:
+                score += 10
+
+        except (ValueError, TypeError):
+            pass
+
+    return min(score, 100)
+
+
+def calculate_popularity_score(downloads):
+    if downloads <= 0:
+        return 0
+
+    score = math.log10(downloads) * 10
+
+    return round(min(score, 100), 2)
+
+
+def calculate_dependency_health_score(package):
+    score = 100
+
+    dependencies = package.get("dependencies", {})
+
+    dependency_count = len(dependencies)
+
+    if dependency_count > 50:
+        score -= 30
+    elif dependency_count > 20:
+        score -= 20
+    elif dependency_count > 10:
+        score -= 10
+
+    if package.get("deprecated"):
+        score -= 50
+
+    if not package.get("dependencies"):
+        score -= 5
+
+    return max(0, min(score, 100))
+
+
+def calculate_vulnerability_score(
     critical,
     high,
     moderate,
-    low,
-    has_repository,
-    has_maintainers
+    low
 ):
-    score = 100
-
-    vulnerability_penalty = (
+    penalty = (
         critical * 30 +
         high * 15 +
         moderate * 7 +
         low * 3
     )
 
-    score -= vulnerability_penalty
+    return max(0, min(100, 100 - penalty))
+
+
+def calculate_trust_score(
+    critical,
+    high,
+    moderate,
+    low,
+    has_repository,
+    has_maintainers,
+    maintenance_score=0,
+    popularity_score=0,
+    dependency_health_score=0
+):
+    vulnerability_score = calculate_vulnerability_score(
+        critical,
+        high,
+        moderate,
+        low
+    )
 
     if not has_repository:
-        score -= 10
+        maintenance_score = max(
+            0,
+            maintenance_score - 10
+        )
 
     if not has_maintainers:
-        score -= 10
+        maintenance_score = max(
+            0,
+            maintenance_score - 10
+        )
 
-    score = max(0, min(100, score))
+    trust_score = (
+        vulnerability_score * 0.50 +
+        maintenance_score * 0.25 +
+        popularity_score * 0.10 +
+        dependency_health_score * 0.15
+    )
 
-    if score >= 80:
+    trust_score = round(
+        max(0, min(100, trust_score)),
+        2
+    )
+
+    if trust_score >= 80:
         risk = "low"
-    elif score >= 60:
+    elif trust_score >= 60:
         risk = "moderate"
-    elif score >= 40:
+    elif trust_score >= 40:
         risk = "high"
     else:
         risk = "critical"
 
     return {
-        "trust_score": score,
-        "risk": risk
+        "trust_score": trust_score,
+        "risk": risk,
+        "vulnerability_score": vulnerability_score,
+        "maintenance_score": maintenance_score,
+        "popularity_score": popularity_score,
+        "dependency_health_score": dependency_health_score
     }
+
+def generate_explanation(
+    critical,
+    high,
+    moderate,
+    low,
+    maintenance_score,
+    popularity_score,
+    dependency_health_score,
+    downloads
+):
+    reasons = []
+
+    total_vulnerabilities = (
+        critical +
+        high +
+        moderate +
+        low
+    )
+
+    if total_vulnerabilities > 0:
+        reasons.append(
+            f"{total_vulnerabilities} known vulnerabilities "
+            "were detected."
+        )
+
+    if critical > 0:
+        reasons.append(
+            f"{critical} critical-severity vulnerability(s) "
+            "significantly reduced the security score."
+        )
+
+    if high > 0:
+        reasons.append(
+            f"{high} high-severity vulnerability(s) "
+            "reduced the security score."
+        )
+
+    if moderate > 0:
+        reasons.append(
+            f"{moderate} moderate-severity vulnerability(s) "
+            "were detected."
+        )
+
+    if low > 0:
+        reasons.append(
+            f"{low} low-severity vulnerability(s) "
+            "were detected."
+        )
+
+    if maintenance_score >= 80:
+        reasons.append(
+            "The package shows strong maintenance signals."
+        )
+    elif maintenance_score >= 50:
+        reasons.append(
+            "The package shows moderate maintenance signals."
+        )
+    else:
+        reasons.append(
+            "The package has limited maintenance signals."
+        )
+
+    if popularity_score >= 70:
+        reasons.append(
+            "The package has strong download activity."
+        )
+    elif popularity_score >= 30:
+        reasons.append(
+            "The package has moderate download activity."
+        )
+    else:
+        reasons.append(
+            "The package has relatively low download activity."
+        )
+
+    if dependency_health_score >= 80:
+        reasons.append(
+            "Dependency-health indicators are relatively strong."
+        )
+    elif dependency_health_score >= 50:
+        reasons.append(
+            "Dependency-health indicators are moderate."
+        )
+    else:
+        reasons.append(
+            "Dependency-health indicators require attention."
+        )
+
+    return reasons

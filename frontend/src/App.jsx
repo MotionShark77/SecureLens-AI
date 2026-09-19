@@ -105,6 +105,20 @@ function App() {
             <h3>Total Vulnerabilities</h3>
             <p>{result.project?.total_vulnerabilities}</p>
           </div>
+
+          <div className="card">
+            <h3>Project Trust Score</h3>
+            <p>
+              {result.project.trust_score ?? 'N/A'}/100
+            </p>
+          </div>
+
+          <div className="card">
+            <h3>Confidence</h3>
+            <p>
+              {result.project.confidence ?? 'N/A'}%
+            </p>
+          </div>
         </div>
 
           <div className="severity">
@@ -151,6 +165,98 @@ function App() {
                       {dependency.trust_score ?? 'N/A'}/100
                     </span>
                   </div>
+
+                  <div className="score-breakdown">
+
+                    <h4>Trust Score Breakdown</h4>
+
+                    <div className="score-item">
+                      <span>Vulnerability Score</span>
+                      <strong>
+                        {dependency.vulnerability_score ?? 'N/A'}/100
+                      </strong>
+                    </div>
+
+                    <div className="score-item">
+                      <span>Maintenance Score</span>
+                      <strong>
+                        {dependency.maintenance_score ?? 'N/A'}/100
+                      </strong>
+                    </div>
+
+                    <div className="score-item">
+                      <span>Popularity Score</span>
+                      <strong>
+                        {dependency.popularity_score ?? 'N/A'}/100
+                      </strong>
+                    </div>
+
+                    <div className="score-item">
+                      <span>Dependency Health</span>
+                      <strong>
+                        {dependency.dependency_health_score ?? 'N/A'}/100
+                      </strong>
+                    </div>
+
+                    <div className="score-item">
+                      <span>Monthly Downloads</span>
+                      <strong>
+                        {dependency.downloads?.toLocaleString() ?? 'N/A'}
+                      </strong>
+                    </div>
+
+                  </div>
+
+                  {dependency.explanation?.length > 0 && (
+                    <details className="explanation">
+                      <summary>Why this score?</summary>
+
+                      <ul>
+                        {dependency.explanation.map((reason, reasonIndex) => (
+                          <li key={reasonIndex}>
+                            {reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+
+                  {dependency.remediation?.length > 0 && (
+                    <details className="remediation">
+                      <summary>Remediation</summary>
+
+                      <div className="remediation-list">
+                        {dependency.remediation.map((item, remediationIndex) => (
+                          <div
+                            className="remediation-item"
+                            key={remediationIndex}
+                          >
+                            <p>
+                              <strong>Vulnerability:</strong>{' '}
+                              {item.vulnerability_id}
+                            </p>
+
+                            <p>
+                              <strong>Severity:</strong>{' '}
+                              {item.severity}
+                            </p>
+
+                            <p>
+                              <strong>Recommended Action:</strong>{' '}
+                              {item.action}
+                            </p>
+
+                            {item.fixed_version && (
+                              <p>
+                                <strong>Fixed Version:</strong>{' '}
+                                {item.fixed_version}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
 
                   <p>
                     <strong>Vulnerabilities:</strong>{' '}
