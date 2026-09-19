@@ -1,0 +1,199 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #0f1117;
+  color: #e6e6e6;
+}
+
+.app {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 50px 30px;
+  text-align: center;
+}
+
+.app h1 {
+  font-size: 48px;
+  margin-bottom: 10px;
+}
+
+.app > h2 {
+  color: #9aa4b2;
+  font-weight: normal;
+  margin-bottom: 50px;
+}
+
+.app h3 {
+  font-size: 28px;
+}
+
+.app > p {
+  color: #aeb7c4;
+  font-size: 18px;
+  line-height: 1.6;
+  margin-bottom: 30px;
+}
+
+input[type="file"] {
+  margin: 10px;
+  padding: 10px;
+}
+
+button {
+  padding: 11px 22px;
+  margin: 10px;
+  border: none;
+  border-radius: 6px;
+  background: #2563eb;
+  color: white;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #1d4ed8;
+}
+
+button:disabled {
+  background: #555;
+  cursor: not-allowed;
+}
+
+.error {
+  color: #ff6b6b;
+  margin-top: 20px;
+}
+
+.result {
+  margin-top: 45px;
+  padding: 30px;
+  border-radius: 12px;
+  background: #181c25;
+  border: 1px solid #2b3240;
+}
+
+.result h2 {
+  font-size: 30px;
+  margin-bottom: 30px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 15px;
+  margin-bottom: 30px;
+}
+
+.card {
+  padding: 20px;
+  background: #202632;
+  border-radius: 10px;
+}
+
+.card h3 {
+  font-size: 16px;
+  color: #9aa4b2;
+  margin: 0 0 10px;
+}
+
+.card p {
+  font-size: 25px;
+  font-weight: bold;
+  margin: 0;
+}
+
+.severity {
+  margin-top: 30px;
+  padding: 20px;
+  background: #202632;
+  border-radius: 10px;
+}
+
+.severity p {
+  margin: 10px;
+  font-size: 17px;
+}
+
+.details {
+  margin-top: 30px;
+  text-align: left;
+}
+
+.details h2 {
+  text-align: center;
+}
+
+.dependency {
+  padding: 20px;
+  margin: 15px 0;
+  background: #202632;
+  border-radius: 10px;
+  border-left: 4px solid #2563eb;
+}
+
+.dependency h3 {
+  margin-top: 0;
+  font-size: 22px;
+}
+
+.dependency p {
+  color: #b8c0cc;
+}
+
+@media (max-width: 700px) {
+  .summary {
+    grid-template-columns: 1fr;
+  }
+
+  .app {
+    padding: 30px 15px;
+  }
+}
+
+.vulnerabilities {
+  margin-top: 20px;
+}
+
+.vulnerabilities h4 {
+  font-size: 18px;
+  margin-bottom: 15px;
+}
+
+.vulnerability {
+  margin-top: 15px;
+  padding: 18px;
+  background: #181c25;
+  border-radius: 8px;
+  border: 1px solid #343b49;
+}
+
+.vulnerability p {
+  margin: 9px 0;
+  line-height: 1.5;
+  color: #c5ccd6;
+}
+
+.vulnerability strong {
+  color: #ffffff;
+}
+
+.vulnerability p:nth-child(2) strong {
+  color: #ff8a8a;
+}
+
+.vulnerability p:nth-child(3) {
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.vulnerability p:nth-child(4) {
+  line-height: 1.7;
+}
+
+.vulnerability p:last-child {
+  color: #8ee6a8;
+}

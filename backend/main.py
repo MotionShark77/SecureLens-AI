@@ -1,0 +1,333 @@
+from fastapi import FastAPI,UploadFile,File
+from fastapi.middleware.cors import CORSMiddleware
+import json
+from services.npm_service import get_package,get_package_version
+from services.security_service import analyze_package
+from services.vulnerability_service import get_vulnerabilities
+from services.dependency_service import scan_dependencies
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/")
+def home():
+    return {"message": "SecureLens AI Backend Running"}
+
+
+@app.get("/package/{package_name}")
+async def package_info(package_name: str):
+    package = await get_package(package_name)
+
+    if package is None:
+        return {"error": "Package not found"}
+
+    return {
+        "name": package.get("name"),
+        "description": package.get("description"),
+        "version": package.get("dist-tags", {}).get("latest"),
+        "repository": package.get("repository"),
+        "maintainers": package.get("maintainers", [])
+    }
+
+
+@app.get("/scan/{package_name}")
+async def scan_package(package_name: str):
+    package = await get_package(package_name)
+
+    if package is None:
+        return {"error": "Package not found"}
+
+    version = package.get("dist-tags", {}).get("latest")
+
+    vulnerabilities = await get_vulnerabilities(
+        package_name,
+        version
+    )
+
+    result = analyze_package(package)
+
+    critical = 0
+    high = 0
+    moderate = 0
+    low = 0
+
+    for vuln in vulnerabilities:
+        severity = vuln.get("severity", "").lower()
+
+        if severity == "critical":
+            critical += 1
+        elif severity == "high":
+            high += 1
+        elif severity in ["moderate", "medium"]:
+            moderate += 1
+        elif severity == "low":
+            low += 1
+
+    total = len(vulnerabilities)
+
+    if critical > 0:
+        risk = "critical"
+    elif high > 0:
+        risk = "high"
+    elif moderate > 0:
+        risk = "moderate"
+    elif low > 0:
+        risk = "low"
+    else:
+        risk = "safe"
+
+    return {
+        "package": {
+            "name": result.get("name"),
+            "version": result.get("version"),
+            "description": result.get("description")
+        },
+        "security": {
+            "risk": risk,
+            "total_vulnerabilities": total,
+            "critical": critical,
+            "high": high,
+            "moderate": moderate,
+            "low": low
+        },
+        "vulnerabilities": vulnerabilities
+    }
+
+@app.get("/scan/{package_name}/{version}")
+async def scan_package_version(package_name: str, version: str):
+    package = await get_package_version(
+        package_name,
+        version
+    )
+
+    if package is None:
+        return {"error": "Package version not found"}
+
+    vulnerabilities = await get_vulnerabilities(
+        package_name,
+        version
+    )
+
+    result = analyze_package(
+        package,
+        version
+    )
+
+    critical = 0
+    high = 0
+    moderate = 0
+    low = 0
+
+    for vuln in vulnerabilities:
+        severity = vuln.get("severity", "").lower()
+
+        if severity == "critical":
+            critical += 1
+        elif severity == "high":
+            high += 1
+        elif severity in ["moderate", "medium"]:
+            moderate += 1
+        elif severity == "low":
+            low += 1
+
+    total = len(vulnerabilities)
+
+    if critical > 0:
+        risk = "critical"
+    elif high > 0:
+        risk = "high"
+    elif moderate > 0:
+        risk = "moderate"
+    elif low > 0:
+        risk = "low"
+    else:
+        risk = "safe"
+
+    return {
+        "package": {
+            "name": result.get("name"),
+            "version": result.get("version"),
+            "description": result.get("description")
+        },
+        "security": {
+            "risk": risk,
+            "total_vulnerabilities": total,
+            "critical": critical,
+            "high": high,
+            "moderate": moderate,
+            "low": low
+        },
+        "vulnerabilities": vulnerabilities
+    }
+
+@app.post("/scan-project")
+async def scan_project(data: dict):
+
+    dependencies = data.get("dependencies", {})
+
+    if not dependencies:
+        return {
+            "error": "No dependencies found"
+        }
+
+    results = await scan_dependencies(dependencies)
+
+    critical = 0
+    high = 0
+    moderate = 0
+    low = 0
+
+    for package in results:
+        critical += package.get("critical", 0)
+        high += package.get("high", 0)
+        moderate += package.get("moderate", 0)
+        low += package.get("low", 0)
+
+    total = critical + high + moderate + low
+
+    if critical > 0:
+        risk = "critical"
+    elif high > 0:
+        risk = "high"
+    elif moderate > 0:
+        risk = "moderate"
+    elif low > 0:
+        risk = "low"
+    else:
+        risk = "safe"
+
+    return {
+        "project": {
+            "total_dependencies": len(results),
+            "total_vulnerabilities": total,
+            "risk": risk
+        },
+        "severity": {
+            "critical": critical,
+            "high": high,
+            "moderate": moderate,
+            "low": low
+        },
+        "dependencies": results
+    }
+
+@app.post("/upload-package")
+async def upload_package(
+    file: UploadFile = File(...),
+    detail: bool = False
+):
+    if not file.filename.lower().endswith(".json"):
+        return {
+        "error": "Please upload a JSON file"
+        }
+    content = await file.read()
+
+    try:
+        package_data = json.loads(content)
+    except json.JSONDecodeError:
+        return {
+            "error": "Invalid JSON file"
+        }
+
+    dependencies = package_data.get("dependencies", {})
+    dev_dependencies = package_data.get("devDependencies", {})
+
+    if not dependencies and not dev_dependencies:
+        return {
+        "error": "No dependencies found in the uploaded JSON file"
+        }
+
+    all_dependencies = {}
+
+    for name, version in dependencies.items():
+        all_dependencies[name] = {
+            "version": version,
+            "type": "dependency"
+        }
+
+    for name, version in dev_dependencies.items():
+        all_dependencies[name] = {
+            "version": version,
+            "type": "devDependency"
+        }
+
+    if not all_dependencies:
+        return {
+            "error": "No dependencies found in package.json"
+        }
+
+    dependency_versions = {}
+
+    for name, info in all_dependencies.items():
+        dependency_versions[name] = info["version"]
+
+    results = await scan_dependencies(dependency_versions)
+
+    for result in results:
+        result["type"] = all_dependencies[
+            result["name"]
+        ]["type"]
+
+    critical = 0
+    high = 0
+    moderate = 0
+    low = 0
+
+    for package in results:
+        critical += package.get("critical", 0)
+        high += package.get("high", 0)
+        moderate += package.get("moderate", 0)
+        low += package.get("low", 0)
+
+    total = critical + high + moderate + low
+
+    if critical > 0:
+        risk = "critical"
+    elif high > 0:
+        risk = "high"
+    elif moderate > 0:
+        risk = "moderate"
+    elif low > 0:
+        risk = "low"
+    else:
+        risk = "safe"
+
+    response = {
+        "project": {
+            "name": package_data.get("name", "Unnamed Project"),
+            "total_dependencies": len(results),
+            "total_vulnerabilities": total,
+            "risk": risk
+        },
+        "severity": {
+            "critical": critical,
+            "high": high,
+            "moderate": moderate,
+            "low": low
+        }
+    }
+
+    if detail:
+        response["dependencies"] = results
+    else:
+        response["dependencies"] = [
+            {
+                "name": package["name"],
+                "version": package["version"],
+                "type": package["type"],
+                "risk": package["risk"],
+                "total_vulnerabilities": package.get(
+                    "total_vulnerabilities", 0
+                )
+            }
+            for package in results
+        ]
+
+    return response
