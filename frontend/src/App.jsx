@@ -145,6 +145,13 @@ function App() {
                     {dependency.risk}
                   </p>
 
+                  <div className="trust-score">
+                    <strong>Dependency Trust Score:</strong>
+                    <span>
+                      {dependency.trust_score ?? 'N/A'}/100
+                    </span>
+                  </div>
+
                   <p>
                     <strong>Vulnerabilities:</strong>{' '}
                     {dependency.total_vulnerabilities}

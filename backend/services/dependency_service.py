@@ -1,6 +1,6 @@
 from services.npm_service import get_package_version
 from services.vulnerability_service import get_vulnerabilities
-
+from services.scoring_service import calculate_trust_score
 
 async def scan_dependencies(dependencies):
     results = []
@@ -57,10 +57,22 @@ async def scan_dependencies(dependencies):
         else:
             risk = "safe"
 
+        trust_score = calculate_trust_score(
+            critical,
+            high,
+            moderate,
+            low,
+            bool(package.get("repository")),
+            bool(package.get("maintainers"))
+        )
+
         results.append({
             "name": package_name,
             "version": version,
             "risk": risk,
+            "trust_score": trust_score["trust_score"],
+            "trust_risk": trust_score["risk"],
+            "total_vulnerabilities": len(vulnerabilities),
             "total_vulnerabilities": len(vulnerabilities),
             "critical": critical,
             "high": high,

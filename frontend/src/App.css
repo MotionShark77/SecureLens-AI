@@ -197,3 +197,20 @@ button:disabled {
 .vulnerability p:last-child {
   color: #8ee6a8;
 }
+
+.trust-score {
+  margin-top: 15px;
+  margin-bottom: 15px;
+  padding: 12px 15px;
+  background: #1a1f2b;
+  border: 1px solid #343b49;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.trust-score span {
+  font-size: 20px;
+  font-weight: bold;
+}
