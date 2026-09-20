@@ -7,6 +7,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [showDetails, setShowDetails] = useState(false)
+  const [dependencyFilter, setDependencyFilter] = useState('all')
 
   const handleFileChange = (event) => {
     setFile(event.target.files[0])
@@ -128,6 +129,142 @@ function App() {
             <p>High: {result.severity?.high || 0}</p>
             <p>Moderate: {result.severity?.moderate || 0}</p>
             <p>Low: {result.severity?.low || 0}</p>
+          </div>
+
+                    <div className="top-risks">
+            <h3>Top Risk Dependencies</h3>
+
+            {result.dependencies
+              ?.slice()
+              .sort((a, b) => (a.trust_score ?? 0) - (b.trust_score ?? 0))
+              .slice(0, 5)
+              ?.filter(
+                dependency =>
+                  dependencyFilter === 'all' ||
+                  dependency.type === dependencyFilter
+              )
+              .map((dependency, index) => (
+                <div className="risk-item" key={index}>
+                  <div>
+                    <strong>{dependency.name}</strong>
+                    <span>
+                      {dependency.total_vulnerabilities ?? 0} vulnerabilities
+                    </span>
+                  </div>
+
+                  <div className="risk-score">
+                    {dependency.trust_score ?? 'N/A'}/100
+                  </div>
+                </div>
+              ))}
+          </div>
+
+                    <div className="recommendations">
+            <h3>Project Recommendations</h3>
+
+            {result.severity?.critical > 0 && (
+              <div className="recommendation">
+                <strong>Critical vulnerabilities detected</strong>
+                <p>
+                  Address the {result.severity.critical} critical
+                  vulnerability(s) first.
+                </p>
+              </div>
+            )}
+
+            {result.severity?.high > 0 && (
+              <div className="recommendation">
+                <strong>High-severity vulnerabilities detected</strong>
+                <p>
+                  Review and remediate the {result.severity.high}
+                  high-severity vulnerability(s).
+                </p>
+              </div>
+            )}
+
+            {result.dependencies?.some(
+              dependency => dependency.remediation?.length > 0
+            ) && (
+              <div className="recommendation">
+                <strong>Updates are available</strong>
+                <p>
+                  Several dependencies have known vulnerabilities
+                  with available remediation information.
+                  Review the recommended fixed versions.
+                </p>
+              </div>
+            )}
+
+            {result.dependencies?.some(
+              dependency => (dependency.trust_score ?? 100) < 60
+            ) && (
+              <div className="recommendation">
+                <strong>Review low-trust dependencies</strong>
+                <p>
+                  Some dependencies have a Trust Score below 60.
+                  Review their vulnerability, maintenance and
+                  dependency-health indicators.
+                </p>
+              </div>
+            )}
+
+            {result.severity?.critical === 0 &&
+              result.severity?.high === 0 && (
+                <div className="recommendation">
+                  <strong>No critical or high-severity vulnerabilities detected</strong>
+                  <p>
+                    Continue monitoring dependency health and
+                    keep dependencies updated.
+                  </p>
+                </div>
+              )}
+          </div>
+
+                    <div className="dependency-types">
+            <h3>Dependency Types</h3>
+
+            <div className="dependency-type-summary">
+              <div>
+                <strong>Production</strong>
+                <span>
+                  {result.dependencies?.filter(
+                    dependency => dependency.type === 'production'
+                  ).length ?? 0}
+                </span>
+              </div>
+
+              <div>
+                <strong>Development</strong>
+                <span>
+                  {result.dependencies?.filter(
+                    dependency => dependency.type === 'development'
+                  ).length ?? 0}
+                </span>
+              </div>
+            </div>
+
+            <div className="dependency-filter">
+              <button
+                className={dependencyFilter === 'all' ? 'active' : ''}
+                onClick={() => setDependencyFilter('all')}
+              >
+                All
+              </button>
+
+              <button
+                className={dependencyFilter === 'production' ? 'active' : ''}
+                onClick={() => setDependencyFilter('production')}
+              >
+                Production
+              </button>
+
+              <button
+                className={dependencyFilter === 'development' ? 'active' : ''}
+                onClick={() => setDependencyFilter('development')}
+              >
+                Development
+              </button>
+            </div>
           </div>
 
           <button

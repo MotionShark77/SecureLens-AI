@@ -250,13 +250,13 @@ async def upload_package(
     for name, version in dependencies.items():
         all_dependencies[name] = {
             "version": version,
-            "type": "dependency"
+            "type": "production"
         }
 
     for name, version in dev_dependencies.items():
         all_dependencies[name] = {
             "version": version,
-            "type": "devDependency"
+            "type": "development"
         }
 
     if not all_dependencies:
