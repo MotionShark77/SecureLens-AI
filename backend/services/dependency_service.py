@@ -20,17 +20,28 @@ async def scan_dependencies(dependencies):
         # remove ^ and ~ from versions
         version = version.replace("^", "").replace("~", "")
 
-        package = await get_package_version(
-            package_name,
-            version
-        )
+        try:
+            package = await get_package_version(
+                package_name,
+                version
+            )
+        except Exception:
+            results.append({
+                "name": package_name,
+                "version": version,
+                "risk": "unknown",
+                "vulnerabilities": [],
+                "error": "Unable to retrieve package metadata."
+            })
+            continue
 
         if package is None:
             results.append({
                 "name": package_name,
                 "version": version,
                 "risk": "unknown",
-                "vulnerabilities": []
+                "vulnerabilities": [],
+                "error": "Package or version not found."
             })
             continue
 
