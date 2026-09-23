@@ -451,3 +451,63 @@ button:disabled {
   color: #ffffff;
   border-color: #2563eb;
 }
+
+.fix-first {
+  margin-top: 20px;
+  padding: 15px;
+  background: #151922;
+  border: 1px solid #343b49;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.fix-first h3 {
+  margin-top: 0;
+  margin-bottom: 15px;
+}
+
+.fix-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+  margin-bottom: 8px;
+  background: #1a1f2b;
+  border-radius: 6px;
+}
+
+.fix-item:last-child {
+  margin-bottom: 0;
+}
+
+.fix-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fix-info strong {
+  color: #ffffff;
+}
+
+.fix-info span {
+  font-size: 13px;
+  color: #9da6b5;
+}
+
+.fix-priority {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.fix-priority strong {
+  text-transform: uppercase;
+  font-size: 13px;
+}
+
+.fix-priority span {
+  font-size: 13px;
+  color: #b8c0cc;
+}

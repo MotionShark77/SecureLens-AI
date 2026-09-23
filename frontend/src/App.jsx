@@ -220,6 +220,43 @@ function App() {
               )}
           </div>
 
+                    <div className="fix-first">
+            <h3>Fix First</h3>
+
+            {result.dependencies
+              ?.slice()
+              .sort(
+                (a, b) =>
+                  (b.priority_score ?? 0) -
+                  (a.priority_score ?? 0)
+              )
+              .slice(0, 5)
+              .map((dependency, index) => (
+                <div className="fix-item" key={index}>
+                  <div className="fix-info">
+                    <strong>
+                      {index + 1}. {dependency.name}
+                    </strong>
+
+                    <span>
+                      {dependency.total_vulnerabilities ?? 0}{' '}
+                      vulnerabilities
+                    </span>
+                  </div>
+
+                  <div className="fix-priority">
+                    <strong>
+                      {dependency.priority ?? 'none'}
+                    </strong>
+
+                    <span>
+                      {dependency.priority_score ?? 0}/100
+                    </span>
+                  </div>
+                </div>
+              ))}
+          </div>
+
                     <div className="dependency-types">
             <h3>Dependency Types</h3>
 

@@ -120,7 +120,6 @@ async def scan_dependencies(dependencies):
             "explanation": explanation,
             "remediation": remediation,
             "total_vulnerabilities": len(vulnerabilities),
-            "total_vulnerabilities": len(vulnerabilities),
             "critical": critical,
             "high": high,
             "moderate": moderate,

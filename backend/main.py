@@ -6,6 +6,7 @@ from services.security_service import analyze_package
 from services.vulnerability_service import get_vulnerabilities
 from services.dependency_service import scan_dependencies
 from services.project_service import calculate_project_score
+from services.priority_service import calculate_remediation_priority
 
 app = FastAPI()
 
@@ -275,6 +276,20 @@ async def upload_package(
         result["type"] = all_dependencies[
             result["name"]
         ]["type"]
+
+        priority = calculate_remediation_priority(
+            result.get("critical", 0),
+            result.get("high", 0),
+            result.get("moderate", 0),
+            result.get("low", 0),
+            result.get("trust_score"),
+            result["type"],
+            len(result.get("remediation", []))
+        )
+
+        result["priority_score"] = priority["priority_score"]
+        result["priority"] = priority["priority"]
+        result["remediation_available"] = priority["remediation_available"]
 
     critical = 0
     high = 0
