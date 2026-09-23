@@ -1,4 +1,5 @@
 import httpx
+from semantic_version import Version, NpmSpec
 
 async def get_package(package_name):
     url = f"https://registry.npmjs.org/{package_name}"
@@ -15,19 +16,85 @@ async def get_package(package_name):
     response.raise_for_status()
     return response.json()
 
-async def get_package_version(package_name,version):
-    url=f"https://registry.npmjs.org/{package_name}/{version}"
+def resolve_npm_version(package_data, version_spec):
+    if not version_spec:
+        return package_data.get(
+            "dist-tags",
+            {}
+        ).get("latest")
 
-    async with httpx.AsyncClient(
-        trust_env=False,
-        timeout=10.0
-    ) as client:
-        response=await client.get(url)
-    if response.status_code==404:
+    dist_tags = package_data.get(
+        "dist-tags",
+        {}
+    )
+
+    if version_spec in dist_tags:
+        return dist_tags[version_spec]
+
+    versions = package_data.get(
+        "versions",
+        {}
+    )
+
+    if version_spec in versions:
+        return version_spec
+
+    try:
+        spec = NpmSpec(version_spec)
+    except ValueError:
         return None
-    
-    response.raise_for_status()
-    return response.json()
+
+    valid_versions = []
+
+    for version in versions:
+        try:
+            parsed_version = Version(version)
+
+            if parsed_version.prerelease:
+                continue
+
+            if spec.match(parsed_version):
+                valid_versions.append(
+                    parsed_version
+                )
+
+        except ValueError:
+            continue
+
+    if not valid_versions:
+        return None
+
+    return str(max(valid_versions))
+
+async def get_package_version(package_name, version_spec):
+    package = await get_package(
+        package_name
+    )
+
+    if package is None:
+        return None, None
+
+    resolved_version = resolve_npm_version(
+        package,
+        version_spec
+    )
+
+    if resolved_version is None:
+        return None, None
+
+    versions = package.get(
+        "versions",
+        {}
+    )
+
+    package_version = versions.get(
+        resolved_version
+    )
+
+    if package_version is None:
+        return None, None
+
+    return package_version, resolved_version
 
 async def get_downloads(package_name):
     import urllib.parse

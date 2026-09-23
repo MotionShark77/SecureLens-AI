@@ -16,12 +16,13 @@ async def scan_dependencies(dependencies):
     results = []
 
     for package_name, version in dependencies.items():
+        requested_version=version
 
         # remove ^ and ~ from versions
-        version = version.replace("^", "").replace("~", "")
+        requested_version = version
 
         try:
-            package = await get_package_version(
+            package, resolved_version = await get_package_version(
                 package_name,
                 version
             )
@@ -39,6 +40,7 @@ async def scan_dependencies(dependencies):
             results.append({
                 "name": package_name,
                 "version": version,
+                "resolved_version": None,
                 "risk": "unknown",
                 "vulnerabilities": [],
                 "error": "Package or version not found."
@@ -47,7 +49,7 @@ async def scan_dependencies(dependencies):
 
         vulnerabilities = await get_vulnerabilities(
             package_name,
-            version
+            resolved_version
         )
 
         critical = 0
@@ -120,6 +122,7 @@ async def scan_dependencies(dependencies):
         results.append({
             "name": package_name,
             "version": version,
+            "resolved_version": resolved_version,
             "risk": risk,
             "trust_score": trust_score["trust_score"],
             "trust_risk": trust_score["risk"],
