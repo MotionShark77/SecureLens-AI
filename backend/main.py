@@ -1,4 +1,4 @@
-from fastapi import FastAPI,UploadFile,File
+from fastapi import FastAPI,UploadFile,File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import json
 from services.npm_service import get_package,get_package_version
@@ -226,17 +226,19 @@ async def upload_package(
     detail: bool = False
 ):
     if not file.filename.lower().endswith(".json"):
-        return {
-        "error": "Please upload a JSON file"
-        }
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a JSON file"
+        )
     content = await file.read()
 
     try:
         package_data = json.loads(content)
     except json.JSONDecodeError:
-        return {
-            "error": "Invalid JSON file"
-        }
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid JSON file"
+        )
 
     dependencies = package_data.get("dependencies", {})
     dev_dependencies = package_data.get("devDependencies", {})

@@ -1,0 +1,172 @@
+from fastapi.testclient import TestClient
+
+from main import app
+
+
+client = TestClient(app)
+
+
+def test_root():
+    response = client.get("/")
+
+    assert response.status_code == 200
+
+def test_upload_package(monkeypatch):
+    async def mock_scan_dependencies(dependencies):
+        return [
+            {
+                "name": "lodash",
+                "version": "^4.17.0",
+                "resolved_version": "4.17.21",
+                "risk": "high",
+                "trust_score": 62.5,
+                "total_vulnerabilities": 2,
+                "critical": 0,
+                "high": 1,
+                "moderate": 1,
+                "low": 0,
+                "remediation": [
+                    {
+                        "vulnerability_id": "TEST-001",
+                        "severity": "high",
+                        "action": "Update to a fixed version.",
+                        "fixed_version": "4.17.22"
+                    }
+                ],
+                "vulnerabilities": []
+            }
+        ]
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    package_json = """
+    {
+        "name": "api-test-project",
+        "version": "1.0.0",
+        "dependencies": {
+            "lodash": "^4.17.0"
+        }
+    }
+    """
+
+    response = client.post(
+        "/upload-package?detail=false",
+        files={
+            "file": (
+                "package.json",
+                package_json,
+                "application/json"
+            )
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "project" in data
+    assert "severity" in data
+
+    assert data["project"]["name"] == "api-test-project"
+    assert data["project"]["total_dependencies"] == 1
+    assert data["project"]["total_vulnerabilities"] == 2
+
+    assert data["severity"]["critical"] == 0
+    assert data["severity"]["high"] == 1
+    assert data["severity"]["moderate"] == 1
+    assert data["severity"]["low"] == 0
+
+def test_upload_package_detail(monkeypatch):
+    async def mock_scan_dependencies(dependencies):
+        return [
+            {
+                "name": "lodash",
+                "version": "^4.17.0",
+                "resolved_version": "4.17.21",
+                "type": "production",
+                "risk": "high",
+                "trust_score": 62.5,
+                "total_vulnerabilities": 1,
+                "critical": 0,
+                "high": 1,
+                "moderate": 0,
+                "low": 0,
+                "remediation": [],
+                "vulnerabilities": []
+            }
+        ]
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    package_json = """
+    {
+        "name": "detail-test-project",
+        "version": "1.0.0",
+        "dependencies": {
+            "lodash": "^4.17.0"
+        }
+    }
+    """
+
+    response = client.post(
+        "/upload-package?detail=true",
+        files={
+            "file": (
+                "package.json",
+                package_json,
+                "application/json"
+            )
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "project" in data
+    assert "severity" in data
+    assert "dependencies" in data
+
+    assert len(data["dependencies"]) == 1
+
+    dependency = data["dependencies"][0]
+
+    assert dependency["name"] == "lodash"
+    assert dependency["version"] == "^4.17.0"
+    assert dependency["resolved_version"] == "4.17.21"
+    assert dependency["type"] == "production"
+    assert dependency["trust_score"] == 62.5
+
+def test_upload_package_invalid_file():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "test.txt",
+                "this is not a package file",
+                "text/plain"
+            )
+        }
+    )
+
+    assert response.status_code == 400
+
+def test_upload_package_invalid_json():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "package.json",
+                '{"name": "broken"',
+                "application/json"
+            )
+        }
+    )
+
+    assert response.status_code == 400
