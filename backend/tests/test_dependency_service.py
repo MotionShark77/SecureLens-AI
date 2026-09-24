@@ -1,0 +1,231 @@
+import pytest
+from services.npm_service import resolve_npm_version
+from services.dependency_service import scan_dependencies
+
+def test_exact_version():
+    package = {
+        "dist-tags": {
+            "latest": "4.17.21"
+        },
+        "versions": {
+            "4.17.20": {},
+            "4.17.21": {}
+        }
+    }
+
+    result = resolve_npm_version(
+        package,
+        "4.17.20"
+    )
+
+    assert result == "4.17.20"
+
+
+def test_caret_range():
+    package = {
+        "dist-tags": {
+            "latest": "4.17.21"
+        },
+        "versions": {
+            "4.17.0": {},
+            "4.17.10": {},
+            "4.17.21": {}
+        }
+    }
+
+    result = resolve_npm_version(
+        package,
+        "^4.17.0"
+    )
+
+    assert result == "4.17.21"
+
+
+def test_tilde_range():
+    package = {
+        "dist-tags": {
+            "latest": "4.17.0"
+        },
+        "versions": {
+            "4.17.0": {},
+            "4.17.5": {},
+            "4.18.0": {}
+        }
+    }
+
+    result = resolve_npm_version(
+        package,
+        "~4.17.0"
+    )
+
+    assert result == "4.17.5"
+
+
+def test_invalid_range():
+    package = {
+        "dist-tags": {
+            "latest": "4.17.21"
+        },
+        "versions": {
+            "4.17.21": {}
+        }
+    }
+
+    result = resolve_npm_version(
+        package,
+        "^999.0.0"
+    )
+
+    assert result is None
+
+@pytest.mark.asyncio
+async def test_scan_dependencies_success(monkeypatch):
+
+    async def mock_get_package_version(
+        package_name,
+        version_spec
+    ):
+        return {
+            "name": package_name,
+            "version": "4.17.21",
+            "repository": {
+                "type": "git",
+                "url": "https://github.com/test/test"
+            },
+            "maintainers": [
+                {"name": "test"}
+            ],
+            "time": {
+                "modified": "2026-01-01T00:00:00.000Z"
+            },
+            "dependencies": {
+                "test-dependency": "1.0.0"
+            }
+        }, "4.17.21"
+
+    async def mock_get_vulnerabilities(
+        package_name,
+        version
+    ):
+        return [
+            {
+                "id": "TEST-001",
+                "summary": "Test vulnerability",
+                "details": "Test vulnerability details",
+                "severity": "high",
+                "affected_range": ["4.0.0 → 4.17.21"],
+                "fixed_version": "4.17.22"
+            }
+        ]
+
+    async def mock_get_downloads(package_name):
+        return 1000000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads",
+        mock_get_downloads
+    )
+
+    result = await scan_dependencies({
+        "lodash": "^4.17.0"
+    })
+
+    assert len(result) == 1
+
+    dependency = result[0]
+
+    assert dependency["name"] == "lodash"
+    assert dependency["version"] == "^4.17.0"
+    assert dependency["resolved_version"] == "4.17.21"
+
+    assert dependency["risk"] == "high"
+    assert dependency["high"] == 1
+    assert dependency["total_vulnerabilities"] == 1
+
+    assert dependency["trust_score"] is not None
+    assert dependency["maintenance_score"] is not None
+    assert dependency["popularity_score"] is not None
+    assert dependency["dependency_health_score"] is not None
+
+    assert len(dependency["remediation"]) == 1
+    assert dependency["remediation"][0]["fixed_version"] == "4.17.22"
+
+@pytest.mark.asyncio
+async def test_scan_dependencies_handles_failure(monkeypatch):
+
+    async def mock_get_package_version(
+        package_name,
+        version_spec
+    ):
+        if package_name == "broken-package":
+            raise Exception("Package retrieval failed")
+
+        return {
+            "name": package_name,
+            "version": "4.17.21",
+            "repository": {
+                "type": "git",
+                "url": "https://github.com/test/test"
+            },
+            "maintainers": [
+                {"name": "test"}
+            ],
+            "time": {
+                "modified": "2026-01-01T00:00:00.000Z"
+            },
+            "dependencies": {}
+        }, "4.17.21"
+
+    async def mock_get_vulnerabilities(
+        package_name,
+        version
+    ):
+        return []
+
+    async def mock_get_downloads(package_name):
+        return 1000000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads",
+        mock_get_downloads
+    )
+
+    result = await scan_dependencies({
+        "lodash": "^4.17.0",
+        "broken-package": "1.0.0"
+    })
+
+    assert len(result) == 2
+
+    successful_dependency = result[0]
+    failed_dependency = result[1]
+
+    assert successful_dependency["name"] == "lodash"
+    assert successful_dependency["risk"] == "safe"
+
+    assert failed_dependency["name"] == "broken-package"
+    assert failed_dependency["risk"] == "unknown"
+    assert failed_dependency["vulnerabilities"] == []
+    assert failed_dependency["error"] == (
+        "Unable to retrieve package metadata."
+    )
