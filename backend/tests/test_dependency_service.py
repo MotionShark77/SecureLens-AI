@@ -229,3 +229,74 @@ async def test_scan_dependencies_handles_failure(monkeypatch):
     assert failed_dependency["error"] == (
         "Unable to retrieve package metadata."
     )
+
+@pytest.mark.asyncio
+async def test_scan_dependencies_handles_vulnerability_failure(monkeypatch):
+
+    async def mock_get_package_version(
+        package_name,
+        version_spec
+    ):
+        return {
+            "name": package_name,
+            "version": "4.17.21",
+            "repository": {
+                "type": "git",
+                "url": "https://github.com/test/test"
+            },
+            "maintainers": [
+                {"name": "test"}
+            ],
+            "time": {
+                "modified": "2026-01-01T00:00:00.000Z"
+            },
+            "dependencies": {}
+        }, "4.17.21"
+
+    async def mock_get_vulnerabilities(
+        package_name,
+        version
+    ):
+        if package_name == "broken-osv-package":
+            raise Exception("OSV request failed")
+
+        return []
+
+    async def mock_get_downloads(package_name):
+        return 1000000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads",
+        mock_get_downloads
+    )
+
+    result = await scan_dependencies({
+        "lodash": "4.17.21",
+        "broken-osv-package": "1.0.0"
+    })
+
+    assert len(result) == 2
+
+    successful_dependency = result[0]
+    failed_dependency = result[1]
+
+    assert successful_dependency["name"] == "lodash"
+    assert successful_dependency["risk"] == "safe"
+
+    assert failed_dependency["name"] == "broken-osv-package"
+    assert failed_dependency["risk"] == "unknown"
+    assert failed_dependency["resolved_version"] == "4.17.21"
+    assert failed_dependency["vulnerabilities"] == []
+    assert failed_dependency["error"] == (
+        "Unable to retrieve vulnerability information."
+    )

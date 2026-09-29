@@ -47,10 +47,21 @@ async def scan_dependencies(dependencies):
             })
             continue
 
-        vulnerabilities = await get_vulnerabilities(
-            package_name,
-            resolved_version
-        )
+        try:
+            vulnerabilities = await get_vulnerabilities(
+                package_name,
+                resolved_version
+            )
+        except Exception:
+            results.append({
+                "name": package_name,
+                "version": version,
+                "resolved_version": resolved_version,
+                "risk": "unknown",
+                "vulnerabilities": [],
+                "error": "Unable to retrieve vulnerability information."
+            })
+            continue
 
         critical = 0
         high = 0
