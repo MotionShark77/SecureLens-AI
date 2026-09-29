@@ -1,6 +1,5 @@
 from services.npm_service import resolve_npm_version
 
-
 def test_exact_version():
     package = {
         "dist-tags": {
@@ -76,3 +75,57 @@ def test_invalid_range():
     )
 
     assert result is None
+
+def test_dist_tag():
+    package = {
+        "dist-tags": {
+            "latest": "4.17.21"
+        },
+        "versions": {
+            "4.17.20": {},
+            "4.17.21": {}
+        }
+    }
+
+    result = resolve_npm_version(
+        package,
+        "latest"
+    )
+
+    assert result == "4.17.21"
+
+def test_empty_version_spec():
+    package = {
+        "dist-tags": {
+            "latest": "4.17.21"
+        },
+        "versions": {
+            "4.17.20": {},
+            "4.17.21": {}
+        }
+    }
+
+    result = resolve_npm_version(
+        package,
+        ""
+    )
+
+    assert result == "4.17.21"
+
+def test_prerelease_versions_are_ignored():
+    package = {
+        "dist-tags": {
+            "latest": "4.17.20"
+        },
+        "versions": {
+            "4.17.20": {},
+            "4.18.0-beta.1": {}
+        }
+    }
+
+    result = resolve_npm_version(
+        package,
+        "^4.17.0"
+    )
+
+    assert result == "4.17.20"
