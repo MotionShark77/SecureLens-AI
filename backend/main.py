@@ -8,6 +8,8 @@ from services.dependency_service import scan_dependencies
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
 
+MAX_UPLOAD_SIZE = 2 * 1024 * 1024
+
 app = FastAPI()
 
 app.add_middleware(
@@ -230,7 +232,13 @@ async def upload_package(
             status_code=400,
             detail="Please upload a JSON file"
         )
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_SIZE + 1)
+
+    if len(content) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="Uploaded file is too large. Maximum size is 2 MB."
+        )
 
     try:
         package_data = json.loads(content)
