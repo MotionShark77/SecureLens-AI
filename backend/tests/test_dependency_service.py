@@ -361,3 +361,58 @@ async def test_dependency_scan_uses_ecosystem_severity(monkeypatch):
     assert results[0]["high"] == 1
     assert results[0]["risk"] == "high"
     assert results[0]["total_vulnerabilities"] == 1
+
+@pytest.mark.asyncio
+async def test_dependency_scan_includes_script_security(monkeypatch):
+
+    async def mock_get_package_version(package_name, version):
+        return {
+            "name": package_name,
+            "scripts": {
+                "postinstall": "node setup.js"
+            },
+            "repository": {
+                "url": "https://github.com/test/test"
+            },
+            "maintainers": [
+                {"name": "test"}
+            ],
+            "time": {
+                "modified": "2026-01-01T00:00:00.000Z"
+            },
+            "dependencies": {}
+        }, "1.0.0"
+
+    async def mock_get_vulnerabilities(package_name, version):
+        return []
+
+    async def mock_get_downloads(package_name):
+        return 1000000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads",
+        mock_get_downloads
+    )
+
+    results = await scan_dependencies({
+        "test-package": "^1.0.0"
+    })
+
+    assert len(results) == 1
+
+    script_security = results[0]["script_security"]
+
+    assert script_security["has_lifecycle_scripts"] is True
+    assert script_security["risk"] == "review"
+    assert len(script_security["lifecycle_scripts"]) == 1
+    assert script_security["lifecycle_scripts"][0]["name"] == "postinstall"

@@ -11,6 +11,7 @@ from services.scoring_service import (
     generate_explanation
 )
 from services.remediation_service import generate_remediation
+from services.script_security_service import analyze_scripts
 
 async def scan_dependencies(dependencies):
     results = []
@@ -42,6 +43,8 @@ async def scan_dependencies(dependencies):
                 "error": "Package or version not found."
             })
             continue
+
+        script_security = analyze_scripts(package)
 
         try:
             vulnerabilities = await get_vulnerabilities(
@@ -145,6 +148,7 @@ async def scan_dependencies(dependencies):
             "downloads": downloads,
             "explanation": explanation,
             "remediation": remediation,
+            "script_security": script_security,
             "total_vulnerabilities": len(vulnerabilities),
             "critical": critical,
             "high": high,
