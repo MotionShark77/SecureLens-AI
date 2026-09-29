@@ -300,3 +300,64 @@ async def test_scan_dependencies_handles_vulnerability_failure(monkeypatch):
     assert failed_dependency["error"] == (
         "Unable to retrieve vulnerability information."
     )
+
+@pytest.mark.asyncio
+async def test_dependency_scan_uses_ecosystem_severity(monkeypatch):
+
+    async def mock_get_package_version(package_name, version):
+        return {
+            "name": package_name,
+            "repository": {
+                "url": "https://github.com/test/test"
+            },
+            "maintainers": [
+                {"name": "test"}
+            ],
+            "time": {
+                "modified": "2026-01-01T00:00:00.000Z"
+            },
+            "dependencies": {}
+        }, "1.0.0"
+
+    async def mock_get_vulnerabilities(package_name, version):
+        return [
+            {
+                "id": "TEST-001",
+                "summary": "Test vulnerability",
+                "details": "Test vulnerability details",
+                "severity": "high",
+                "affected_range": ["0 → 1.1.0"],
+                "fixed_version": "1.1.0"
+            }
+        ]
+
+    async def mock_get_downloads(package_name):
+        return 1000000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads",
+        mock_get_downloads
+    )
+
+    dependencies = {
+        "test-package": "^1.0.0"
+    }
+
+    results = await scan_dependencies(
+        dependencies
+    )
+
+    assert len(results) == 1
+    assert results[0]["high"] == 1
+    assert results[0]["risk"] == "high"
+    assert results[0]["total_vulnerabilities"] == 1

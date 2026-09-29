@@ -16,10 +16,6 @@ async def scan_dependencies(dependencies):
     results = []
 
     for package_name, version in dependencies.items():
-        requested_version=version
-
-        # remove ^ and ~ from versions
-        requested_version = version
 
         try:
             package, resolved_version = await get_package_version(
@@ -67,6 +63,7 @@ async def scan_dependencies(dependencies):
         high = 0
         moderate = 0
         low = 0
+        unknown = 0
 
         for vuln in vulnerabilities:
             severity = vuln.get("severity", "").lower()
@@ -79,6 +76,8 @@ async def scan_dependencies(dependencies):
                 moderate += 1
             elif severity == "low":
                 low += 1
+            else:
+                unknown += 1
 
         if critical > 0:
             risk = "critical"
@@ -88,6 +87,8 @@ async def scan_dependencies(dependencies):
             risk = "moderate"
         elif low > 0:
             risk = "low"
+        elif unknown > 0:
+            risk = "unknown"
         else:
             risk = "safe"
 
