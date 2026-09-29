@@ -251,9 +251,54 @@ async def upload_package(
     dependencies = package_data.get("dependencies", {})
     dev_dependencies = package_data.get("devDependencies", {})
 
+    if not isinstance(package_data, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="package.json must contain a JSON object"
+        )
+
+    package_name = package_data.get("name")
+
+    if package_name is not None and not isinstance(package_name, str):
+        raise HTTPException(
+            status_code=400,
+            detail="Package name must be a string"
+        )
+
+    dependencies = package_data.get("dependencies", {})
+    dev_dependencies = package_data.get("devDependencies", {})
+
+    if not isinstance(dependencies, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="dependencies must be a JSON object"
+        )
+
+    for dependency_name, version in {
+        **dependencies,
+        **dev_dependencies
+    }.items():
+        if not isinstance(dependency_name, str):
+            raise HTTPException(
+                status_code=400,
+                detail="Dependency names must be strings"
+            )
+
+        if not isinstance(version, str):
+            raise HTTPException(
+                status_code=400,
+                detail="Dependency versions must be strings"
+            )
+
+    if not isinstance(dev_dependencies, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="devDependencies must be a JSON object"
+        )
+
     if not dependencies and not dev_dependencies:
         return {
-        "error": "No dependencies found in the uploaded JSON file"
+            "error": "No dependencies found in the uploaded JSON file"
         }
 
     all_dependencies = {}

@@ -170,3 +170,37 @@ def test_upload_package_invalid_json():
     )
 
     assert response.status_code == 400
+
+def test_upload_package_rejects_invalid_dependencies_structure():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "package.json",
+                '{"name": "test", "dependencies": []}',
+                "application/json"
+            )
+        }
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "dependencies must be a JSON object"
+    )
+
+def test_upload_package_rejects_invalid_dependency_version():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "package.json",
+                '{"dependencies": {"lodash": 123}}',
+                "application/json"
+            )
+        }
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Dependency versions must be strings"
+    )
