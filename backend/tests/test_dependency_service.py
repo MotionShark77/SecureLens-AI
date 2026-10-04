@@ -416,3 +416,62 @@ async def test_dependency_scan_includes_script_security(monkeypatch):
     assert script_security["risk"] == "review"
     assert len(script_security["lifecycle_scripts"]) == 1
     assert script_security["lifecycle_scripts"][0]["name"] == "postinstall"
+
+@pytest.mark.asyncio
+async def test_dependency_scan_handles_unknown_severity(monkeypatch):
+
+    async def mock_get_package_version(package_name, version):
+        return {
+            "name": package_name,
+            "repository": {
+                "url": "https://github.com/test/test"
+            },
+            "maintainers": [
+                {"name": "test"}
+            ],
+            "time": {
+                "modified": "2026-01-01T00:00:00.000Z"
+            },
+            "dependencies": {}
+        }, "1.0.0"
+
+    async def mock_get_vulnerabilities(package_name, version):
+        return [
+            {
+                "id": "TEST-UNKNOWN-001",
+                "summary": "Test vulnerability with unknown severity",
+                "details": "Severity is not available.",
+                "severity": "unknown",
+                "affected_range": [],
+                "fixed_version": None
+            }
+        ]
+
+    async def mock_get_downloads(package_name):
+        return 1000000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads",
+        mock_get_downloads
+    )
+
+    results = await scan_dependencies({
+        "test-package": "^1.0.0"
+    })
+
+    assert len(results) == 1
+    assert results[0]["unknown"] == 1
+    assert results[0]["total_vulnerabilities"] == 1
+    assert results[0]["risk"] == "unknown"
+    assert len(results[0]["remediation"]) == 1
+    assert results[0]["remediation"][0]["fixed_version"] is None

@@ -160,6 +160,7 @@ async def scan_dependencies(dependencies):
             "high": high,
             "moderate": moderate,
             "low": low,
+            "unknown": unknown,
             "vulnerabilities": vulnerabilities
         })
 
