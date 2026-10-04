@@ -8,7 +8,9 @@ from services.scoring_service import (
     calculate_maintenance_score,
     calculate_popularity_score,
     calculate_dependency_health_score,
-    generate_explanation
+    generate_explanation,
+    calculate_script_security_score
+
 )
 from services.remediation_service import generate_remediation
 from services.script_security_service import analyze_scripts
@@ -45,6 +47,9 @@ async def scan_dependencies(dependencies):
             continue
 
         script_security = analyze_scripts(package)
+        script_security_score = calculate_script_security_score(
+            script_security
+        )
 
         try:
             vulnerabilities = await get_vulnerabilities(
@@ -149,6 +154,7 @@ async def scan_dependencies(dependencies):
             "explanation": explanation,
             "remediation": remediation,
             "script_security": script_security,
+            "script_security_score": script_security_score,
             "total_vulnerabilities": len(vulnerabilities),
             "critical": critical,
             "high": high,
