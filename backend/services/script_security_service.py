@@ -5,16 +5,24 @@ LIFECYCLE_SCRIPTS = {
 }
 
 SUSPICIOUS_PATTERNS = {
-    "curl ",
-    "wget ",
-    "powershell",
-    "invoke-webrequest",
-    "invoke-expression",
-    "cmd /c",
-    "base64",
-    "child_process",
-    "eval(",
-    "chmod +x"
+    "remote_download": {
+        "curl ",
+        "wget ",
+        "invoke-webrequest"
+    },
+    "command_execution": {
+        "powershell",
+        "invoke-expression",
+        "cmd /c",
+        "child_process"
+    },
+    "obfuscation": {
+        "base64",
+        "eval("
+    },
+    "permission_change": {
+        "chmod +x"
+    }
 }
 
 
@@ -48,20 +56,27 @@ def analyze_scripts(package):
 
     suspicious_scripts = []
     suspicious_patterns = []
+    suspicious_categories = []
 
     for script in lifecycle_scripts:
         command = str(script["command"]).lower()
 
         matched_patterns = []
+        matched_categories = []
 
-        for pattern in SUSPICIOUS_PATTERNS:
-            if pattern in command:
-                matched_patterns.append(pattern)
+        for category, patterns in SUSPICIOUS_PATTERNS.items():
+            for pattern in patterns:
+                if pattern in command:
+                    matched_patterns.append(pattern)
+                    matched_categories.append(category)
 
         if matched_patterns:
             suspicious_scripts.append(script)
             suspicious_patterns.extend(
                 matched_patterns
+            )
+            suspicious_categories.extend(
+                matched_categories
             )
 
     if suspicious_scripts:
@@ -75,6 +90,9 @@ def analyze_scripts(package):
             ],
             "suspicious_patterns": sorted(
                 set(suspicious_patterns)
+            ),
+            "suspicious_categories": sorted(
+                set(suspicious_categories)
             )
         }
 

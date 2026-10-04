@@ -236,3 +236,13 @@ def generate_explanation(
         )
 
     return reasons
+
+def calculate_script_security_score(script_security):
+    risk = script_security.get("risk", "none")
+
+    if risk == "suspicious":
+        return 30
+    elif risk == "review":
+        return 70
+    else:
+        return 100
