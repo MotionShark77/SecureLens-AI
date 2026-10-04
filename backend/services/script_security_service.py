@@ -57,6 +57,7 @@ def analyze_scripts(package):
     suspicious_scripts = []
     suspicious_patterns = []
     suspicious_categories = []
+    evidence = []
 
     for script in lifecycle_scripts:
         command = str(script["command"]).lower()
@@ -69,6 +70,11 @@ def analyze_scripts(package):
                 if pattern in command:
                     matched_patterns.append(pattern)
                     matched_categories.append(category)
+                    evidence.append({
+                        "script": script["name"],
+                        "category": category,
+                        "pattern": pattern
+                    })
 
         if matched_patterns:
             suspicious_scripts.append(script)
@@ -93,7 +99,8 @@ def analyze_scripts(package):
             ),
             "suspicious_categories": sorted(
                 set(suspicious_categories)
-            )
+            ),
+            "evidence": evidence
         }
 
     return {
