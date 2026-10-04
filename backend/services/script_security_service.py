@@ -25,6 +25,33 @@ SUSPICIOUS_PATTERNS = {
     }
 }
 
+def contains_command(command, pattern):
+    normalized = command.lower().strip()
+
+    if pattern in {
+        "base64",
+        "eval("
+    }:
+        return pattern in normalized
+
+    if normalized.startswith(pattern):
+        return True
+
+    separators = [
+        "&&",
+        "||",
+        ";",
+        "|"
+    ]
+
+    for separator in separators:
+        parts = normalized.split(separator)
+
+        for part in parts:
+            if part.strip().startswith(pattern):
+                return True
+
+    return False
 
 def analyze_scripts(package):
     scripts = package.get("scripts", {})
@@ -67,7 +94,7 @@ def analyze_scripts(package):
 
         for category, patterns in SUSPICIOUS_PATTERNS.items():
             for pattern in patterns:
-                if pattern in command:
+                if contains_command(command, pattern):
                     matched_patterns.append(pattern)
                     matched_categories.append(category)
                     evidence.append({
