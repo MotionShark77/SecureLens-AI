@@ -1,3 +1,5 @@
+import json
+
 from fastapi.testclient import TestClient
 
 from main import app
@@ -204,3 +206,82 @@ def test_upload_package_rejects_invalid_dependency_version():
     assert response.json()["detail"] == (
         "Dependency versions must be strings"
     )
+
+def test_upload_package_classifies_dependency_types(monkeypatch):
+
+    async def mock_scan_dependencies(dependencies):
+        return [
+            {
+                "name": "production-package",
+                "version": dependencies["production-package"],
+                "resolved_version": "1.0.0",
+                "risk": "safe",
+                "trust_score": 90,
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "remediation": [],
+                "vulnerabilities": []
+            },
+            {
+                "name": "development-package",
+                "version": dependencies["development-package"],
+                "resolved_version": "1.0.0",
+                "risk": "safe",
+                "trust_score": 90,
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "remediation": [],
+                "vulnerabilities": []
+            }
+        ]
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    package = {
+        "name": "test-project",
+        "dependencies": {
+            "production-package": "^1.0.0"
+        },
+        "devDependencies": {
+            "development-package": "^1.0.0"
+        }
+    }
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "package.json",
+                json.dumps(package),
+                "application/json"
+            )
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    results = data["dependencies"]
+
+    production = next(
+        item for item in results
+        if item["name"] == "production-package"
+    )
+
+    development = next(
+        item for item in results
+        if item["name"] == "development-package"
+    )
+
+    assert production["type"] == "production"
+    assert development["type"] == "development"
