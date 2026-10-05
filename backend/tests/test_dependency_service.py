@@ -82,6 +82,7 @@ def test_invalid_range():
 async def test_scan_dependencies_success(monkeypatch):
 
     async def mock_get_package_version(
+        ecosystem,
         package_name,
         version_spec
     ):
@@ -118,11 +119,11 @@ async def test_scan_dependencies_success(monkeypatch):
             }
         ]
 
-    async def mock_get_downloads(package_name):
+    async def mock_get_downloads(ecosystem,package_name):
         return 1000000
 
     monkeypatch.setattr(
-        "services.dependency_service.get_package_version",
+        "services.dependency_service.get_package_version_for_ecosystem",
         mock_get_package_version
     )
 
@@ -132,7 +133,7 @@ async def test_scan_dependencies_success(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "services.dependency_service.get_downloads",
+        "services.dependency_service.get_downloads_for_ecosystem",
         mock_get_downloads
     )
 
@@ -164,6 +165,7 @@ async def test_scan_dependencies_success(monkeypatch):
 async def test_scan_dependencies_handles_failure(monkeypatch):
 
     async def mock_get_package_version(
+        ecosystem,
         package_name,
         version_spec
     ):
@@ -192,11 +194,14 @@ async def test_scan_dependencies_handles_failure(monkeypatch):
     ):
         return []
 
-    async def mock_get_downloads(package_name):
+    async def mock_get_downloads(
+        ecosystem,
+        package_name
+    ):
         return 1000000
 
     monkeypatch.setattr(
-        "services.dependency_service.get_package_version",
+        "services.dependency_service.get_package_version_for_ecosystem",
         mock_get_package_version
     )
 
@@ -206,7 +211,7 @@ async def test_scan_dependencies_handles_failure(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "services.dependency_service.get_downloads",
+        "services.dependency_service.get_downloads_for_ecosystem",
         mock_get_downloads
     )
 
@@ -234,6 +239,7 @@ async def test_scan_dependencies_handles_failure(monkeypatch):
 async def test_scan_dependencies_handles_vulnerability_failure(monkeypatch):
 
     async def mock_get_package_version(
+        ecosystem,
         package_name,
         version_spec
     ):
@@ -262,11 +268,11 @@ async def test_scan_dependencies_handles_vulnerability_failure(monkeypatch):
 
         return []
 
-    async def mock_get_downloads(package_name):
+    async def mock_get_downloads(ecosystem,package_name):
         return 1000000
 
     monkeypatch.setattr(
-        "services.dependency_service.get_package_version",
+        "services.dependency_service.get_package_version_for_ecosystem",
         mock_get_package_version
     )
 
@@ -276,7 +282,7 @@ async def test_scan_dependencies_handles_vulnerability_failure(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "services.dependency_service.get_downloads",
+        "services.dependency_service.get_downloads_for_ecosystem",
         mock_get_downloads
     )
 
@@ -304,7 +310,10 @@ async def test_scan_dependencies_handles_vulnerability_failure(monkeypatch):
 @pytest.mark.asyncio
 async def test_dependency_scan_uses_ecosystem_severity(monkeypatch):
 
-    async def mock_get_package_version(package_name, version):
+    async def mock_get_package_version(
+            ecosystem,
+            package_name, 
+            version):
         return {
             "name": package_name,
             "repository": {
@@ -331,11 +340,13 @@ async def test_dependency_scan_uses_ecosystem_severity(monkeypatch):
             }
         ]
 
-    async def mock_get_downloads(package_name):
+    async def mock_get_downloads(
+            ecosystem,
+            package_name):
         return 1000000
 
     monkeypatch.setattr(
-        "services.dependency_service.get_package_version",
+        "services.dependency_service.get_package_version_for_ecosystem",
         mock_get_package_version
     )
 
@@ -345,7 +356,7 @@ async def test_dependency_scan_uses_ecosystem_severity(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "services.dependency_service.get_downloads",
+        "services.dependency_service.get_downloads_for_ecosystem",
         mock_get_downloads
     )
 
@@ -365,7 +376,10 @@ async def test_dependency_scan_uses_ecosystem_severity(monkeypatch):
 @pytest.mark.asyncio
 async def test_dependency_scan_includes_script_security(monkeypatch):
 
-    async def mock_get_package_version(package_name, version):
+    async def mock_get_package_version(
+            ecosysten,
+            package_name, 
+            version):
         return {
             "name": package_name,
             "scripts": {
@@ -386,11 +400,11 @@ async def test_dependency_scan_includes_script_security(monkeypatch):
     async def mock_get_vulnerabilities(package_name, version):
         return []
 
-    async def mock_get_downloads(package_name):
+    async def mock_get_downloads(ecosystem,package_name):
         return 1000000
 
     monkeypatch.setattr(
-        "services.dependency_service.get_package_version",
+        "services.dependency_service.get_package_version_for_ecosystem",
         mock_get_package_version
     )
 
@@ -400,7 +414,7 @@ async def test_dependency_scan_includes_script_security(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "services.dependency_service.get_downloads",
+        "services.dependency_service.get_downloads_for_ecosystem",
         mock_get_downloads
     )
 
@@ -420,7 +434,10 @@ async def test_dependency_scan_includes_script_security(monkeypatch):
 @pytest.mark.asyncio
 async def test_dependency_scan_handles_unknown_severity(monkeypatch):
 
-    async def mock_get_package_version(package_name, version):
+    async def mock_get_package_version(
+            ecosystem,
+            package_name, 
+            version):
         return {
             "name": package_name,
             "repository": {
@@ -447,11 +464,11 @@ async def test_dependency_scan_handles_unknown_severity(monkeypatch):
             }
         ]
 
-    async def mock_get_downloads(package_name):
+    async def mock_get_downloads(ecosystem,package_name):
         return 1000000
 
     monkeypatch.setattr(
-        "services.dependency_service.get_package_version",
+        "services.dependency_service.get_package_version_for_ecosystem",
         mock_get_package_version
     )
 
@@ -461,7 +478,7 @@ async def test_dependency_scan_handles_unknown_severity(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "services.dependency_service.get_downloads",
+        "services.dependency_service.get_downloads_for_ecosystem",
         mock_get_downloads
     )
 

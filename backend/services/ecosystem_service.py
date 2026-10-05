@@ -1,0 +1,34 @@
+from services.npm_service import (
+    get_package_version,
+    get_downloads
+)
+
+
+async def get_package_version_for_ecosystem(
+    ecosystem,
+    package_name,
+    version_spec
+):
+    if ecosystem == "npm":
+        return await get_package_version(
+            package_name,
+            version_spec
+        )
+
+    raise ValueError(
+        f"Unsupported ecosystem: {ecosystem}"
+    )
+
+
+async def get_downloads_for_ecosystem(
+    ecosystem,
+    package_name
+):
+    if ecosystem == "npm":
+        return await get_downloads(
+            package_name
+        )
+
+    raise ValueError(
+        f"Unsupported ecosystem: {ecosystem}"
+    )

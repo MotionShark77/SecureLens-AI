@@ -1,6 +1,6 @@
-from services.npm_service import (
-    get_package_version,
-    get_downloads
+from services.ecosystem_service import (
+    get_package_version_for_ecosystem,
+    get_downloads_for_ecosystem
 )
 from services.vulnerability_service import get_vulnerabilities
 from services.scoring_service import (
@@ -15,13 +15,14 @@ from services.scoring_service import (
 from services.remediation_service import generate_remediation
 from services.script_security_service import analyze_scripts
 
-async def scan_dependencies(dependencies):
+async def scan_dependencies(dependencies,ecosystem="npm"):
     results = []
 
     for package_name, version in dependencies.items():
 
         try:
-            package, resolved_version = await get_package_version(
+            package, resolved_version = await get_package_version_for_ecosystem(
+                ecosystem,
                 package_name,
                 version
             )
@@ -102,7 +103,10 @@ async def scan_dependencies(dependencies):
 
         maintenance_score = calculate_maintenance_score(package)
 
-        downloads = await get_downloads(package_name)
+        downloads = await get_downloads_for_ecosystem(
+            ecosystem,
+            package_name
+        )
 
         popularity_score = calculate_popularity_score(
             downloads
