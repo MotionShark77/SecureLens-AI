@@ -3,6 +3,10 @@ from services.npm_service import (
     get_downloads
 )
 
+from services.pypi_service import (
+    get_package_version as get_pypi_package_version,
+    get_downloads as get_pypi_downloads
+)
 
 async def get_package_version_for_ecosystem(
     ecosystem,
@@ -11,6 +15,12 @@ async def get_package_version_for_ecosystem(
 ):
     if ecosystem == "npm":
         return await get_package_version(
+            package_name,
+            version_spec
+        )
+
+    if ecosystem == "pypi":
+        return await get_pypi_package_version(
             package_name,
             version_spec
         )
@@ -26,6 +36,11 @@ async def get_downloads_for_ecosystem(
 ):
     if ecosystem == "npm":
         return await get_downloads(
+            package_name
+        )
+
+    if ecosystem == "pypi":
+        return await get_pypi_downloads(
             package_name
         )
 

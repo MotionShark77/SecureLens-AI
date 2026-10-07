@@ -492,3 +492,105 @@ async def test_dependency_scan_handles_unknown_severity(monkeypatch):
     assert results[0]["risk"] == "unknown"
     assert len(results[0]["remediation"]) == 1
     assert results[0]["remediation"][0]["fixed_version"] is None
+
+@pytest.mark.asyncio
+async def test_pypi_ecosystem_adapter(monkeypatch):
+
+    async def mock_get_package_version(
+        ecosystem,
+        package_name,
+        version_spec
+    ):
+        assert ecosystem == "pypi"
+        assert package_name == "requests"
+        assert version_spec == "2.32.0"
+
+        return {
+            "name": "requests",
+            "version": "2.32.0"
+        }, "2.32.0"
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+
+    result = await scan_dependencies(
+        {
+            "requests": "2.32.0"
+        },
+        ecosystem="pypi"
+    )
+
+    assert result[0]["name"] == "requests"
+    assert result[0]["version"] == "2.32.0"
+
+@pytest.mark.asyncio
+async def test_pypi_dependency_scan(monkeypatch):
+
+    async def mock_get_package_version(
+        ecosystem,
+        package_name,
+        version_spec
+    ):
+        assert ecosystem == "pypi"
+
+        return {
+            "name": "requests",
+            "version": "2.32.0",
+            "description": "HTTP library",
+            "repository": "https://github.com/psf/requests",
+            "maintainers": [
+                {"name": "Kenneth Reitz"}
+            ],
+            "time": {},
+            "dependencies": {}
+        }, "2.32.0"
+
+    async def mock_get_vulnerabilities(
+        package_name,
+        version
+    ):
+        return []
+
+    async def mock_get_downloads(
+        ecosystem,
+        package_name
+    ):
+        assert ecosystem == "pypi"
+        assert package_name == "requests"
+
+        return 1234567
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads_for_ecosystem",
+        mock_get_downloads
+    )
+
+    results = await scan_dependencies(
+        {
+            "requests": ">=2.30,<3.0"
+        },
+        ecosystem="pypi"
+    )
+
+    assert len(results) == 1
+
+    dependency = results[0]
+
+    assert dependency["name"] == "requests"
+    assert dependency["resolved_version"] == "2.32.0"
+    assert dependency["total_vulnerabilities"] == 0
+    assert dependency["risk"] == "safe"
+    assert dependency["popularity_score"] is not None
+    assert dependency["trust_score"] is not None
