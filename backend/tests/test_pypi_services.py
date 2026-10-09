@@ -17,7 +17,12 @@ async def test_get_package_version_success(monkeypatch):
                 "project_urls": {
                     "Repository": "https://github.com/psf/requests"
                 },
-                "author": "Kenneth Reitz"
+                "author": "Kenneth Reitz",
+                "requires_dist": [
+                    "urllib3<3,>=1.21.1",
+                    "certifi>=2017.4.17",
+                    "idna<4,>=2.5"
+                ]
             },
             "releases": {
                 "2.31.0": [],
@@ -37,11 +42,20 @@ async def test_get_package_version_success(monkeypatch):
 
     assert package["name"] == "requests"
     assert version == "2.32.0"
+
     assert package["repository"] == (
         "https://github.com/psf/requests"
     )
+
     assert len(package["maintainers"]) == 1
 
+    assert "urllib3" in package["dependencies"]
+    assert "certifi" in package["dependencies"]
+    assert "idna" in package["dependencies"]
+
+    assert package["dependencies"]["urllib3"] == (
+        "urllib3<3,>=1.21.1"
+    )
 
 @pytest.mark.asyncio
 async def test_get_package_version_not_found(monkeypatch):
@@ -132,3 +146,76 @@ async def test_get_downloads_success(monkeypatch):
     downloads = await get_downloads("requests")
 
     assert downloads == 1234567
+
+@pytest.mark.asyncio
+async def test_get_package_version_extracts_release_timestamp(
+    monkeypatch
+):
+    async def mock_get_package(package_name):
+        return {
+            "info": {
+                "name": "requests",
+                "version": "2.32.0",
+                "summary": "HTTP library",
+                "project_urls": {
+                    "Repository": "https://github.com/psf/requests"
+                },
+                "author": "Kenneth Reitz"
+            },
+            "releases": {
+                "2.32.0": [
+                    {
+                        "upload_time_iso_8601":
+                            "2025-01-15T10:30:00.000Z"
+                    }
+                ]
+            }
+        }
+
+    monkeypatch.setattr(
+        "services.pypi_service.get_package",
+        mock_get_package
+    )
+
+    package, version = await get_package_version(
+        "requests",
+        "2.32.0"
+    )
+
+    assert version == "2.32.0"
+    assert package["time"]["modified"] == (
+        "2025-01-15T10:30:00.000Z"
+    )
+
+@pytest.mark.asyncio
+async def test_get_package_version_handles_missing_release_timestamp(
+    monkeypatch
+):
+    async def mock_get_package(package_name):
+        return {
+            "info": {
+                "name": "requests",
+                "version": "2.32.0",
+                "summary": "HTTP library",
+                "project_urls": {},
+                "author": "Kenneth Reitz"
+            },
+            "releases": {
+                "2.32.0": [
+                    {}
+                ]
+            }
+        }
+
+    monkeypatch.setattr(
+        "services.pypi_service.get_package",
+        mock_get_package
+    )
+
+    package, version = await get_package_version(
+        "requests",
+        "2.32.0"
+    )
+
+    assert version == "2.32.0"
+    assert package["time"] == {}

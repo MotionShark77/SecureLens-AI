@@ -1,7 +1,7 @@
 import httpx
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
-
+from packaging.requirements import Requirement
 
 async def get_package(package_name):
     url = f"https://pypi.org/pypi/{package_name}/json"
@@ -70,19 +70,57 @@ async def get_package_version(
 
         resolved_version = str(max(valid_versions))
 
+    project_urls = info.get("project_urls") or {}
+
+    repository = (
+        project_urls.get("Repository")
+        or project_urls.get("Source")
+        or project_urls.get("Homepage")
+    )
+
+    declared_dependencies = {}
+
+    for requirement in info.get("requires_dist") or []:
+        try:
+            parsed_requirement = Requirement(requirement)
+            dependency_name = parsed_requirement.name
+
+            declared_dependencies[dependency_name] = requirement
+
+        except Exception:
+            continue
+
     normalized_package = {
         "name": info.get("name"),
         "version": resolved_version,
         "description": info.get("summary"),
-        "repository": (
-            info.get("project_urls", {}).get("Repository")
-            or info.get("project_urls", {}).get("Source")
-            or info.get("project_urls", {}).get("Homepage")
-        ),
+        "repository": repository,
         "maintainers": [],
         "time": {},
-        "dependencies": {}
+        "dependencies": declared_dependencies,
+        "deprecated": False
     }
+
+    release_files = package.get(
+        "releases",
+        {}
+    ).get(
+        resolved_version,
+        []
+    )
+
+    release_dates = [
+        item.get("upload_time_iso_8601")
+        or item.get("upload_time")
+        for item in release_files
+        if item.get("upload_time_iso_8601")
+        or item.get("upload_time")
+    ]
+
+    if release_dates:
+        normalized_package["time"]["modified"] = max(
+            release_dates
+        )
 
     author = info.get("author") or info.get("maintainer")
 
