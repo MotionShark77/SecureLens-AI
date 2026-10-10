@@ -78,6 +78,10 @@ async def get_package_version(
         or project_urls.get("Homepage")
     )
 
+    dependency_metadata_available = (
+        info.get("requires_dist") is not None
+    )
+
     declared_dependencies = {}
 
     for requirement in info.get("requires_dist") or []:
@@ -98,6 +102,7 @@ async def get_package_version(
         "maintainers": [],
         "time": {},
         "dependencies": declared_dependencies,
+        "dependency_metadata_available": dependency_metadata_available,
         "deprecated": False
     }
 

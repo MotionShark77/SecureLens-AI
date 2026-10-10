@@ -65,7 +65,11 @@ def calculate_dependency_health_score(package):
     if package.get("deprecated"):
         score -= 50
 
-    if not package.get("dependencies"):
+    metadata_available = package.get("dependency_metadata_available")
+
+    if metadata_available is False:
+        score -= 5
+    elif metadata_available is None and not dependencies:
         score -= 5
 
     return max(0, min(score, 100))
