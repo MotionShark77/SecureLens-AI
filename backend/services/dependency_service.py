@@ -55,7 +55,8 @@ async def scan_dependencies(dependencies,ecosystem="npm"):
         try:
             vulnerabilities = await get_vulnerabilities(
                 package_name,
-                resolved_version
+                resolved_version,
+                ecosystem="PyPI" if ecosystem.lower() == "pypi" else "npm"
             )
         except Exception:
             results.append({

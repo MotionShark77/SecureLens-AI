@@ -106,7 +106,8 @@ async def test_scan_dependencies_success(monkeypatch):
 
     async def mock_get_vulnerabilities(
         package_name,
-        version
+        version,
+        ecosystem="npm"
     ):
         return [
             {
@@ -190,7 +191,8 @@ async def test_scan_dependencies_handles_failure(monkeypatch):
 
     async def mock_get_vulnerabilities(
         package_name,
-        version
+        version,
+        ecosystem="npm"
     ):
         return []
 
@@ -261,7 +263,8 @@ async def test_scan_dependencies_handles_vulnerability_failure(monkeypatch):
 
     async def mock_get_vulnerabilities(
         package_name,
-        version
+        version,
+        ecosystem="npm"
     ):
         if package_name == "broken-osv-package":
             raise Exception("OSV request failed")
@@ -328,7 +331,7 @@ async def test_dependency_scan_uses_ecosystem_severity(monkeypatch):
             "dependencies": {}
         }, "1.0.0"
 
-    async def mock_get_vulnerabilities(package_name, version):
+    async def mock_get_vulnerabilities(package_name, version,ecosystem="npm"):
         return [
             {
                 "id": "TEST-001",
@@ -397,7 +400,7 @@ async def test_dependency_scan_includes_script_security(monkeypatch):
             "dependencies": {}
         }, "1.0.0"
 
-    async def mock_get_vulnerabilities(package_name, version):
+    async def mock_get_vulnerabilities(package_name, version,ecosystem="npm"):
         return []
 
     async def mock_get_downloads(ecosystem,package_name):
@@ -452,7 +455,7 @@ async def test_dependency_scan_handles_unknown_severity(monkeypatch):
             "dependencies": {}
         }, "1.0.0"
 
-    async def mock_get_vulnerabilities(package_name, version):
+    async def mock_get_vulnerabilities(package_name, version,ecosystem="npm"):
         return [
             {
                 "id": "TEST-UNKNOWN-001",
@@ -549,8 +552,10 @@ async def test_pypi_dependency_scan(monkeypatch):
 
     async def mock_get_vulnerabilities(
         package_name,
-        version
+        version,
+        ecosystem="npm"
     ):
+        assert ecosystem == "PyPI"
         return []
 
     async def mock_get_downloads(
