@@ -8,6 +8,11 @@ from services.pypi_service import (
     get_downloads as get_pypi_downloads
 )
 
+from services.maven_service import (
+    get_package_version as get_maven_package_version,
+    get_downloads as get_maven_downloads
+)
+
 async def get_package_version_for_ecosystem(
     ecosystem,
     package_name,
@@ -21,6 +26,12 @@ async def get_package_version_for_ecosystem(
 
     if ecosystem == "pypi":
         return await get_pypi_package_version(
+            package_name,
+            version_spec
+        )
+
+    if ecosystem == "maven":
+        return await get_maven_package_version(
             package_name,
             version_spec
         )
@@ -41,6 +52,11 @@ async def get_downloads_for_ecosystem(
 
     if ecosystem == "pypi":
         return await get_pypi_downloads(
+            package_name
+        )
+
+    if ecosystem == "maven":
+        return await get_maven_downloads(
             package_name
         )
 
