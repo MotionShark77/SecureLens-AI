@@ -2,8 +2,10 @@ import pytest
 from services.maven_service import (
     get_package_version,
     _maven_version_key,
-    _is_stable_version
+    _is_stable_version,
+    _parse_pom_dependencies
 )
+
 
 
 @pytest.mark.asyncio
@@ -67,3 +69,28 @@ def test_maven_stable_version_detection():
     assert _is_stable_version("1.0.0")
     assert not _is_stable_version("1.0.0-alpha")
     assert not _is_stable_version("1.0.0-SNAPSHOT")
+
+def test_parse_pom_dependencies():
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>library-a</artifactId>
+                <version>1.2.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>library-test</artifactId>
+                <version>2.0.0</version>
+                <scope>test</scope>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    dependencies = _parse_pom_dependencies(pom)
+
+    assert dependencies == {
+        "org.example:library-a": "1.2.0"
+    }

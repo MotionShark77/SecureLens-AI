@@ -1,5 +1,6 @@
 import httpx
 import re
+import xml.etree.ElementTree as ET
 
 MAVEN_SEARCH_URL = "https://search.maven.org/solrsearch/select"
 
@@ -27,6 +28,57 @@ def _is_stable_version(value):
         r"(?i)(?:^|[.-])(alpha|beta|rc|snapshot|milestone|preview|ea)(?:[.-]?\d*|$)",
         value
     )
+
+def _parse_pom_dependencies(pom_content):
+    try:
+        root = ET.fromstring(pom_content)
+    except ET.ParseError:
+        return {}
+
+    namespace = ""
+
+    if root.tag.startswith("{"):
+        namespace = root.tag.split("}")[0] + "}"
+
+    dependencies = root.find(
+        f"{namespace}dependencies"
+    )
+
+    if dependencies is None:
+        return {}
+
+    result = {}
+
+    for dependency in dependencies.findall(
+        f"{namespace}dependency"
+    ):
+        group_id = dependency.findtext(
+            f"{namespace}groupId"
+        )
+        artifact_id = dependency.findtext(
+            f"{namespace}artifactId"
+        )
+        version = dependency.findtext(
+            f"{namespace}version"
+        )
+        scope = dependency.findtext(
+            f"{namespace}scope",
+            default="compile"
+        )
+
+        if not group_id or not artifact_id:
+            continue
+
+        if scope in ["test", "provided", "system"]:
+            continue
+
+        if not version or "${" in version:
+            continue
+
+        package_name = f"{group_id}:{artifact_id}"
+        result[package_name] = version
+
+    return result
 
 
 async def get_package_version(package_name, version_spec):
