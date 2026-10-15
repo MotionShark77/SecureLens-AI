@@ -3,14 +3,19 @@ from services.maven_service import (
     get_package_version,
     _maven_version_key,
     _is_stable_version,
-    _parse_pom_dependencies
+    _parse_pom_dependencies,
+    _get_maven_versions
 )
+from unittest.mock import AsyncMock
 
 
 
 @pytest.mark.asyncio
 async def test_maven_package_not_found(monkeypatch):
     class MockResponse:
+        status_code = 404
+        text = ""
+
         def raise_for_status(self):
             pass
 
@@ -93,4 +98,167 @@ def test_parse_pom_dependencies():
 
     assert dependencies == {
         "org.example:library-a": "1.2.0"
+    }
+
+@pytest.mark.asyncio
+async def test_maven_package_version_extracts_pom_dependencies(monkeypatch):
+    pom_content = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <description>Example Maven package</description>
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>library-a</artifactId>
+                <version>1.2.0</version>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    class MockResponse:
+        status_code = 200
+        text = pom_content
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            assert url.endswith(
+                "/org/example/library-a/1.2.0/"
+                "library-a-1.2.0.pom"
+            )
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.maven_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    package, version = await get_package_version(
+        "org.example:library-a",
+        "1.2.0"
+    )
+
+    assert version == "1.2.0"
+    assert package["description"] == "Example Maven package"
+    assert package["dependency_metadata_available"] is True
+    assert package["dependencies"] == {
+        "org.example:library-a": "1.2.0"
+    }
+
+@pytest.mark.asyncio
+async def test_get_maven_versions(monkeypatch):
+    class MockResponse:
+        status_code = 200
+        text = """
+        <metadata>
+            <versioning>
+                <versions>
+                    <version>1.0.0</version>
+                    <version>1.1.0</version>
+                    <version>2.0.0</version>
+                </versions>
+            </versioning>
+        </metadata>
+        """
+
+        def raise_for_status(self):
+            pass
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            assert url.endswith(
+                "/org/example/library-a/maven-metadata.xml"
+            )
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.maven_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    versions = await _get_maven_versions(
+        "org.example",
+        "library-a"
+    )
+
+    assert versions == ["1.0.0", "1.1.0", "2.0.0"]
+
+
+@pytest.mark.asyncio
+async def test_get_maven_versions_not_found(monkeypatch):
+    class MockResponse:
+        status_code = 404
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.maven_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    versions = await _get_maven_versions(
+        "org.example",
+        "missing-library"
+    )
+
+    assert versions == []
+
+def test_parse_pom_dependencies_includes_compile_dependencies():
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>library-a</artifactId>
+                <version>1.2.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>library-b</artifactId>
+                <version>2.0.0</version>
+                <scope>compile</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>library-test</artifactId>
+                <version>3.0.0</version>
+                <scope>test</scope>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    dependencies = _parse_pom_dependencies(pom)
+
+    assert dependencies == {
+        "org.example:library-a": "1.2.0",
+        "org.example:library-b": "2.0.0"
     }

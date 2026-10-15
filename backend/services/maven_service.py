@@ -44,6 +44,10 @@ def _parse_pom_dependencies(pom_content):
         f"{namespace}dependencies"
     )
 
+    print("POM root:", root.tag)
+    print("Namespace:", namespace)
+    print("Dependencies element:", dependencies)
+
     if dependencies is None:
         return {}
 
@@ -66,19 +70,80 @@ def _parse_pom_dependencies(pom_content):
             default="compile"
         )
 
+        print(
+            "Dependency:",
+            group_id,
+            artifact_id,
+            version,
+            scope
+        )
+
         if not group_id or not artifact_id:
+            print("Skipped: missing groupId or artifactId")
             continue
 
         if scope in ["test", "provided", "system"]:
+            print("Skipped: excluded scope")
             continue
 
         if not version or "${" in version:
+            print("Skipped: missing version or unresolved property")
             continue
 
         package_name = f"{group_id}:{artifact_id}"
         result[package_name] = version
 
+    print(
+        "Direct dependency count:",
+        len(dependencies.findall(f"{namespace}dependency"))
+    )
+
     return result
+    
+
+async def _get_maven_versions(group_id, artifact_id):
+    group_path = group_id.replace(".", "/")
+
+    metadata_url = (
+        "https://repo1.maven.org/maven2/"
+        f"{group_path}/{artifact_id}/maven-metadata.xml"
+    )
+
+    async with httpx.AsyncClient(
+        trust_env=False,
+        timeout=15.0
+    ) as client:
+        response = await client.get(metadata_url)
+
+    if response.status_code == 404:
+        return []
+
+    response.raise_for_status()
+
+    try:
+        root = ET.fromstring(response.text)
+    except ET.ParseError:
+        return []
+
+    namespace = ""
+
+    if root.tag.startswith("{"):
+        namespace = root.tag.split("}")[0] + "}"
+
+    versions_element = root.find(
+        f"{namespace}versioning/{namespace}versions"
+    )
+
+    if versions_element is None:
+        return []
+
+    return [
+        element.text.strip()
+        for element in versions_element.findall(
+            f"{namespace}version"
+        )
+        if element.text and element.text.strip()
+    ]
 
 
 async def get_package_version(package_name, version_spec):
@@ -94,46 +159,17 @@ async def get_package_version(package_name, version_spec):
             "Maven package name must use groupId:artifactId format."
         )
 
-    params = {
-        "q": f'g:"{group_id}" AND a:"{artifact_id}"',
-        "rows": 100,
-        "wt": "json"
-    }
-
-    async with httpx.AsyncClient(
-        trust_env=False,
-        timeout=10.0
-    ) as client:
-        response = await client.get(
-            MAVEN_SEARCH_URL,
-            params=params
+    if version_spec and version_spec not in ["*", "latest"]:
+        resolved_version = version_spec
+    else:
+        versions = await _get_maven_versions(
+            group_id,
+            artifact_id
         )
 
-    response.raise_for_status()
-
-    documents = response.json().get(
-        "response", {}
-    ).get("docs", [])
-
-    if not documents:
-        return None, None
-
-    versions = sorted(
-        {
-            document["v"]
-            for document in documents
-            if document.get("v")
-        },
-        key=_maven_version_key,
-        reverse=True
-    )
-
-    if version_spec and version_spec not in ["*", "latest"]:
-        if version_spec in versions:
-            resolved_version = version_spec
-        else:
+        if not versions:
             return None, None
-    else:
+
         stable_versions = [
             value
             for value in versions
@@ -143,22 +179,66 @@ async def get_package_version(package_name, version_spec):
         if not stable_versions:
             return None, None
 
+        stable_versions = sorted(
+            stable_versions,
+            key=_maven_version_key,
+            reverse=True
+        )
+
         resolved_version = stable_versions[0]
+
+    group_path = group_id.replace(".", "/")
+
+    pom_url = (
+        "https://repo1.maven.org/maven2/"
+        f"{group_path}/{artifact_id}/{resolved_version}/"
+        f"{artifact_id}-{resolved_version}.pom"
+    )
+
+    dependencies = {}
+    dependency_metadata_available = False
+    description = ""
+
+    async with httpx.AsyncClient(
+        trust_env=False,
+        timeout=15.0
+    ) as client:
+        response = await client.get(pom_url)
+
+        if response.status_code == 200:
+            pom_content = response.text
+            dependencies = _parse_pom_dependencies(
+                pom_content
+            )
+            dependency_metadata_available = True
+
+            try:
+                root = ET.fromstring(pom_content)
+
+                if root.tag.startswith("{"):
+                    namespace = root.tag.split("}")[0] + "}"
+                else:
+                    namespace = ""
+
+                description = root.findtext(
+                    f"{namespace}description",
+                    default=""
+                )
+            except ET.ParseError:
+                dependency_metadata_available = False
 
     package = {
         "name": package_name,
         "version": resolved_version,
-        "description": "",
+        "description": description,
         "repository": None,
         "maintainers": [],
-        "dependencies": {},
-        "dependency_metadata_available": False,
+        "dependencies": dependencies,
+        "dependency_metadata_available": dependency_metadata_available,
         "deprecated": False,
         "time": {}
     }
 
     return package, resolved_version
-
-
 async def get_downloads(package_name):
     return 0
