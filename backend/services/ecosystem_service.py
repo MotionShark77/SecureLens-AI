@@ -1,9 +1,11 @@
 from services.npm_service import (
+    get_package,
     get_package_version,
     get_downloads
 )
 
 from services.pypi_service import (
+    get_package as get_pypi_package,
     get_package_version as get_pypi_package_version,
     get_downloads as get_pypi_downloads
 )
@@ -12,6 +14,24 @@ from services.maven_service import (
     get_package_version as get_maven_package_version,
     get_downloads as get_maven_downloads
 )
+
+async def get_package_for_ecosystem(ecosystem, package_name):
+    if ecosystem == "npm":
+        return await get_package(package_name)
+
+    if ecosystem == "pypi":
+        return await get_pypi_package(package_name)
+
+    if ecosystem == "maven":
+        package, version = await get_maven_package_version(
+            package_name,
+            "latest"
+        )
+        return package
+
+    raise ValueError(
+        f"Unsupported ecosystem: {ecosystem}"
+    )
 
 async def get_package_version_for_ecosystem(
     ecosystem,

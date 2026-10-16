@@ -241,4 +241,4 @@ async def get_package_version(package_name, version_spec):
 
     return package, resolved_version
 async def get_downloads(package_name):
-    return 0
+    return None

@@ -40,6 +40,9 @@ def calculate_maintenance_score(package):
 
 
 def calculate_popularity_score(downloads):
+    if downloads is None:
+        return None
+
     if downloads <= 0:
         return 0
 
@@ -121,12 +124,30 @@ def calculate_trust_score(
             maintenance_score - 10
         )
 
-    trust_score = (
-        vulnerability_score * 0.50 +
-        maintenance_score * 0.25 +
-        popularity_score * 0.10 +
-        dependency_health_score * 0.15
+    available_components = [
+        (vulnerability_score, 0.50),
+        (maintenance_score, 0.25),
+        (popularity_score, 0.10),
+        (dependency_health_score, 0.15)
+    ]
+
+    available_components = [
+        (score, weight)
+        for score, weight in available_components
+        if score is not None
+    ]
+
+    total_weight = sum(
+        weight for score, weight in available_components
     )
+
+    if total_weight == 0:
+        trust_score = 0
+    else:
+        trust_score = sum(
+            score * weight
+            for score, weight in available_components
+        ) / total_weight
 
     trust_score = round(
         max(0, min(100, trust_score)),
@@ -213,7 +234,9 @@ def generate_explanation(
             "The package has limited maintenance signals."
         )
 
-    if popularity_score >= 70:
+    if popularity_score is None:
+        reasons.append("Download statistics are unavailable; popularity could not be assessed.")
+    elif popularity_score >= 70:
         reasons.append(
             "The package has strong download activity."
         )

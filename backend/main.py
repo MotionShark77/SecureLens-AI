@@ -7,6 +7,11 @@ from services.vulnerability_service import get_vulnerabilities
 from services.dependency_service import scan_dependencies
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
+from services.ecosystem_service import get_package_for_ecosystem
+from services.pypi_service import (
+    get_package as get_pypi_package,
+    get_package_version as get_pypi_package_version
+)
 
 MAX_UPLOAD_SIZE = 2 * 1024 * 1024
 
@@ -38,6 +43,67 @@ async def package_info(package_name: str):
         "version": package.get("dist-tags", {}).get("latest"),
         "repository": package.get("repository"),
         "maintainers": package.get("maintainers", [])
+    }
+
+@app.get("/package/{ecosystem}/{package_name:path}")
+async def package_info_for_ecosystem(
+    ecosystem: str,
+    package_name: str
+):
+    ecosystem = ecosystem.lower()
+
+    try:
+        package = await get_package_for_ecosystem(
+            ecosystem,
+            package_name
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+    if package is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Package not found"
+        )
+
+    if ecosystem == "npm":
+        name = package.get("name")
+        description = package.get("description")
+        version = package.get("dist-tags", {}).get("latest")
+        repository = package.get("repository")
+        maintainers = package.get("maintainers", [])
+
+    elif ecosystem == "pypi":
+        info = package.get("info", {})
+        project_urls = info.get("project_urls") or {}
+
+        name = info.get("name")
+        description = info.get("summary")
+        version = info.get("version")
+        repository = (
+            project_urls.get("Repository")
+            or project_urls.get("Source")
+            or project_urls.get("Homepage")
+        )
+        maintainers = info.get("maintainers",[])
+
+    else:
+        name = package.get("name")
+        description = package.get("description")
+        version = package.get("version")
+        repository = package.get("repository")
+        maintainers = package.get("maintainers", [])
+
+    return {
+        "name": name,
+        "ecosystem": ecosystem,
+        "description": description,
+        "version": version,
+        "repository": repository,
+        "maintainers": maintainers
     }
 
 
@@ -90,6 +156,97 @@ async def scan_package(package_name: str):
     return {
         "package": {
             "name": result.get("name"),
+            "version": result.get("version"),
+            "description": result.get("description")
+        },
+        "security": {
+            "risk": risk,
+            "total_vulnerabilities": total,
+            "critical": critical,
+            "high": high,
+            "moderate": moderate,
+            "low": low
+        },
+        "vulnerabilities": vulnerabilities
+    }
+
+@app.get("/scan/{ecosystem}/{package_name:path}")
+async def scan_package_for_ecosystem(
+    ecosystem: str,
+    package_name: str
+):
+    ecosystem = ecosystem.lower()
+
+    try:
+        package = await get_package_for_ecosystem(
+            ecosystem,
+            package_name
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+    if package is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Package not found"
+        )
+
+    version = package.get("version")
+
+    if ecosystem == "npm" and not version:
+        version = package.get("dist-tags", {}).get("latest")
+
+    if not version:
+        raise HTTPException(
+            status_code=404,
+            detail="Package version could not be determined"
+        )
+
+    vulnerabilities = await get_vulnerabilities(
+        package_name,
+        version,
+        ecosystem
+    )
+
+    result = analyze_package(package, version)
+
+    critical = 0
+    high = 0
+    moderate = 0
+    low = 0
+
+    for vuln in vulnerabilities:
+        severity = vuln.get("severity", "").lower()
+
+        if severity == "critical":
+            critical += 1
+        elif severity == "high":
+            high += 1
+        elif severity in ["moderate", "medium"]:
+            moderate += 1
+        elif severity == "low":
+            low += 1
+
+    total = len(vulnerabilities)
+
+    if critical > 0:
+        risk = "critical"
+    elif high > 0:
+        risk = "high"
+    elif moderate > 0:
+        risk = "moderate"
+    elif low > 0:
+        risk = "low"
+    else:
+        risk = "safe"
+
+    return {
+        "package": {
+            "name": result.get("name"),
+            "ecosystem": ecosystem,
             "version": result.get("version"),
             "description": result.get("description")
         },

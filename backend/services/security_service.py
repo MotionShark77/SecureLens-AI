@@ -1,6 +1,9 @@
 def analyze_package(package,version):
     if version is None:
-        version=package.get("dist-tags",{}).get("latest")
+        version = package.get("version")
+
+    if version is None:
+        version = package.get("dist-tags", {}).get("latest")
 
     result={
         "name":package.get("name"),
