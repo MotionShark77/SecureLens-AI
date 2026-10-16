@@ -52,11 +52,28 @@ async def scan_dependencies(dependencies,ecosystem="npm"):
             script_security
         )
 
+        osv_ecosystem = {
+            "npm": "npm",
+            "pypi": "PyPI",
+            "maven": "Maven"
+        }.get(ecosystem.lower())
+
+        if osv_ecosystem is None:
+            results.append({
+                "name": package_name,
+                "version": version,
+                "resolved_version": resolved_version,
+                "risk": "unknown",
+                "vulnerabilities": [],
+                "error": "Unsupported ecosystem."
+            })
+            continue
+
         try:
             vulnerabilities = await get_vulnerabilities(
                 package_name,
                 resolved_version,
-                ecosystem="PyPI" if ecosystem.lower() == "pypi" else "npm"
+                ecosystem=osv_ecosystem
             )
         except Exception:
             results.append({

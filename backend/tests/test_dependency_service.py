@@ -599,3 +599,63 @@ async def test_pypi_dependency_scan(monkeypatch):
     assert dependency["risk"] == "safe"
     assert dependency["popularity_score"] is not None
     assert dependency["trust_score"] is not None
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ecosystem, expected",
+    [
+        ("npm", "npm"),
+        ("pypi", "PyPI"),
+        ("maven", "Maven"),
+    ]
+)
+async def test_scan_uses_correct_osv_ecosystem(
+    monkeypatch,
+    ecosystem,
+    expected
+):
+    captured = {}
+
+    async def mock_get_package_version(
+        ecosystem,
+        package_name,
+        version_spec
+    ):
+        return {
+            "name": package_name,
+            "repository": "https://example.com/repo",
+            "maintainers": [{"name": "test"}],
+            "time": {"modified": "2026-10-01T00:00:00Z"},
+            "dependencies": {}
+        }, "1.0.0"
+
+    async def mock_get_vulnerabilities(
+        package_name,
+        version,
+        ecosystem="npm"
+    ):
+        captured["ecosystem"] = ecosystem
+        return []
+
+    async def mock_get_downloads(ecosystem, package_name):
+        return 1000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads_for_ecosystem",
+        mock_get_downloads
+    )
+
+    await scan_dependencies(
+        {"example-package": "1.0.0"},
+        ecosystem=ecosystem
+    )
+
+    assert captured["ecosystem"] == expected
