@@ -7,7 +7,7 @@ from services.vulnerability_service import get_vulnerabilities
 from services.dependency_service import scan_dependencies
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
-from services.ecosystem_service import get_package_for_ecosystem
+from services.ecosystem_service import (get_package_for_ecosystem,get_package_version_for_ecosystem)
 from services.pypi_service import (
     get_package as get_pypi_package,
     get_package_version as get_pypi_package_version
@@ -79,16 +79,26 @@ async def package_info_for_ecosystem(
     elif ecosystem == "pypi":
         info = package.get("info", {})
         project_urls = info.get("project_urls") or {}
+        ownership = package.get("ownership") or {}
 
         name = info.get("name")
         description = info.get("summary")
         version = info.get("version")
+
         repository = (
             project_urls.get("Repository")
             or project_urls.get("Source")
+            or project_urls.get("Source Code")
             or project_urls.get("Homepage")
         )
-        maintainers = info.get("maintainers",[])
+
+        maintainers = {
+            "author": info.get("author"),
+            "author_email": info.get("author_email"),
+            "maintainer": info.get("maintainer"),
+            "maintainer_email": info.get("maintainer_email"),
+            "owners": ownership.get("roles", [])
+        }
 
     else:
         name = package.get("name")
@@ -96,8 +106,10 @@ async def package_info_for_ecosystem(
         version = package.get("version")
         repository = package.get("repository")
         maintainers = package.get("maintainers", [])
+        developers = package.get("developers", [])
+        organization = package.get("organization")
 
-    return {
+    response = {
         "name": name,
         "ecosystem": ecosystem,
         "description": description,
@@ -105,6 +117,12 @@ async def package_info_for_ecosystem(
         "repository": repository,
         "maintainers": maintainers
     }
+
+    if ecosystem == "maven":
+        response["developers"] = developers
+        response["organization"] = organization
+
+    return response
 
 
 @app.get("/scan/{package_name}")
@@ -121,7 +139,7 @@ async def scan_package(package_name: str):
         version
     )
 
-    result = analyze_package(package)
+    result = analyze_package(package,version)
 
     critical = 0
     high = 0
@@ -170,7 +188,79 @@ async def scan_package(package_name: str):
         "vulnerabilities": vulnerabilities
     }
 
-@app.get("/scan/{ecosystem}/{package_name:path}")
+@app.get("/scan/{package_name}/{version}")
+async def scan_package_version(package_name: str, version: str):
+    package, resolved_version = await get_package_version(
+        package_name,
+        version
+    )
+
+    if package is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Package version not found"
+        )
+
+    vulnerabilities = await get_vulnerabilities(
+        package_name,
+        resolved_version,
+        "npm"
+    )
+
+    result = analyze_package(
+        package,
+        resolved_version
+    )
+
+    critical = 0
+    high = 0
+    moderate = 0
+    low = 0
+
+    for vuln in vulnerabilities:
+        severity = vuln.get("severity", "").lower()
+
+        if severity == "critical":
+            critical += 1
+        elif severity == "high":
+            high += 1
+        elif severity in ["moderate", "medium"]:
+            moderate += 1
+        elif severity == "low":
+            low += 1
+
+    total = len(vulnerabilities)
+
+    if critical > 0:
+        risk = "critical"
+    elif high > 0:
+        risk = "high"
+    elif moderate > 0:
+        risk = "moderate"
+    elif low > 0:
+        risk = "low"
+    else:
+        risk = "safe"
+
+    return {
+        "package": {
+            "name": result.get("name"),
+            "ecosystem": "npm",
+            "version": result.get("version"),
+            "description": result.get("description")
+        },
+        "security": {
+            "risk": risk,
+            "total_vulnerabilities": total,
+            "critical": critical,
+            "high": high,
+            "moderate": moderate,
+            "low": low
+        },
+        "vulnerabilities": vulnerabilities
+    }
+
+@app.get("/scan/ecosystem/{ecosystem}/{package_name:path}")
 async def scan_package_for_ecosystem(
     ecosystem: str,
     package_name: str
@@ -196,8 +286,12 @@ async def scan_package_for_ecosystem(
 
     version = package.get("version")
 
-    if ecosystem == "npm" and not version:
+    if ecosystem == "npm":
         version = package.get("dist-tags", {}).get("latest")
+    elif ecosystem == "pypi":
+        version = package.get("info", {}).get("version")
+    else:
+        version = package.get("version")
 
     if not version:
         raise HTTPException(
@@ -212,6 +306,10 @@ async def scan_package_for_ecosystem(
     )
 
     result = analyze_package(package, version)
+    if ecosystem == "pypi":
+        info = package.get("info", {})
+        result["name"] = info.get("name")
+        result["description"] = info.get("summary")
 
     critical = 0
     high = 0
@@ -261,72 +359,7 @@ async def scan_package_for_ecosystem(
         "vulnerabilities": vulnerabilities
     }
 
-@app.get("/scan/{package_name}/{version}")
-async def scan_package_version(package_name: str, version: str):
-    package = await get_package_version(
-        package_name,
-        version
-    )
 
-    if package is None:
-        return {"error": "Package version not found"}
-
-    vulnerabilities = await get_vulnerabilities(
-        package_name,
-        version
-    )
-
-    result = analyze_package(
-        package,
-        version
-    )
-
-    critical = 0
-    high = 0
-    moderate = 0
-    low = 0
-
-    for vuln in vulnerabilities:
-        severity = vuln.get("severity", "").lower()
-
-        if severity == "critical":
-            critical += 1
-        elif severity == "high":
-            high += 1
-        elif severity in ["moderate", "medium"]:
-            moderate += 1
-        elif severity == "low":
-            low += 1
-
-    total = len(vulnerabilities)
-
-    if critical > 0:
-        risk = "critical"
-    elif high > 0:
-        risk = "high"
-    elif moderate > 0:
-        risk = "moderate"
-    elif low > 0:
-        risk = "low"
-    else:
-        risk = "safe"
-
-    return {
-        "package": {
-            "name": result.get("name"),
-            "version": result.get("version"),
-            "description": result.get("description")
-        },
-        "security": {
-            "risk": risk,
-            "total_vulnerabilities": total,
-            "critical": critical,
-            "high": high,
-            "moderate": moderate,
-            "low": low
-        },
-        "vulnerabilities": vulnerabilities
-    }
 
 @app.post("/scan-project")
 async def scan_project(data: dict):

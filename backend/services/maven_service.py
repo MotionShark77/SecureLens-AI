@@ -99,6 +99,81 @@ def _parse_pom_dependencies(pom_content):
     )
 
     return result
+
+def _parse_pom_metadata(pom_content):
+    try:
+        root = ET.fromstring(pom_content)
+    except ET.ParseError:
+        return {
+            "repository": None,
+            "developers": [],
+            "organization": None
+        }
+
+    if root.tag.startswith("{"):
+        namespace = root.tag.split("}")[0] + "}"
+    else:
+        namespace = ""
+
+    scm = root.find(f"{namespace}scm")
+    repository = None
+
+    if scm is not None:
+        repository = (
+            scm.findtext(f"{namespace}url")
+            or scm.findtext(f"{namespace}connection")
+            or scm.findtext(f"{namespace}developerConnection")
+        )
+
+    developers_element = root.find(
+        f"{namespace}developers"
+    )
+
+    developers = []
+
+    if developers_element is not None:
+        for developer in developers_element.findall(
+            f"{namespace}developer"
+        ):
+            developers.append({
+                "id": developer.findtext(
+                    f"{namespace}id"
+                ),
+                "name": developer.findtext(
+                    f"{namespace}name"
+                ),
+                "email": developer.findtext(
+                    f"{namespace}email"
+                ),
+                "organization": developer.findtext(
+                    f"{namespace}organization"
+                ),
+                "url": developer.findtext(
+                    f"{namespace}url"
+                )
+            })
+
+    organization_element = root.find(
+        f"{namespace}organization"
+    )
+
+    organization = None
+
+    if organization_element is not None:
+        organization = {
+            "name": organization_element.findtext(
+                f"{namespace}name"
+            ),
+            "url": organization_element.findtext(
+                f"{namespace}url"
+            )
+        }
+
+    return {
+        "repository": repository,
+        "developers": developers,
+        "organization": organization
+    }
     
 
 async def _get_maven_versions(group_id, artifact_id):
@@ -199,6 +274,12 @@ async def get_package_version(package_name, version_spec):
     dependency_metadata_available = False
     description = ""
 
+    pom_metadata = {
+        "repository": None,
+        "developers": [],
+        "organization": None
+    }
+
     async with httpx.AsyncClient(
         trust_env=False,
         timeout=15.0
@@ -211,6 +292,9 @@ async def get_package_version(package_name, version_spec):
                 pom_content
             )
             dependency_metadata_available = True
+            pom_metadata = _parse_pom_metadata(
+                pom_content
+            )
 
             try:
                 root = ET.fromstring(pom_content)
@@ -231,7 +315,9 @@ async def get_package_version(package_name, version_spec):
         "name": package_name,
         "version": resolved_version,
         "description": description,
-        "repository": None,
+        "repository": pom_metadata["repository"],
+        "developers": pom_metadata["developers"],
+        "organization": pom_metadata["organization"],
         "maintainers": [],
         "dependencies": dependencies,
         "dependency_metadata_available": dependency_metadata_available,

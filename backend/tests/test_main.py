@@ -285,3 +285,164 @@ def test_upload_package_classifies_dependency_types(monkeypatch):
 
     assert production["type"] == "production"
     assert development["type"] == "development"
+
+def test_scan_package_for_ecosystem_npm(monkeypatch):
+    async def mock_get_package(ecosystem, package_name):
+        return {
+            "name": "express",
+            "dist-tags": {"latest": "5.3.0"},
+            "description": "Fast web framework"
+        }
+
+    async def mock_get_vulnerabilities(name, version, ecosystem):
+        assert name == "express"
+        assert version == "5.3.0"
+        assert ecosystem == "npm"
+        return []
+
+    def mock_analyze_package(package, version):
+        return {
+            "name": "express",
+            "version": version,
+            "description": "Fast web framework"
+        }
+
+    monkeypatch.setattr(
+        "main.get_package_for_ecosystem",
+        mock_get_package
+    )
+    monkeypatch.setattr(
+        "main.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "main.analyze_package",
+        mock_analyze_package
+    )
+
+    response = client.get("/scan/ecosystem/npm/express")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["package"]["name"] == "express"
+    assert data["package"]["ecosystem"] == "npm"
+    assert data["package"]["version"] == "5.3.0"
+    assert data["security"]["total_vulnerabilities"] == 0
+
+
+def test_scan_package_for_ecosystem_pypi(monkeypatch):
+    async def mock_get_package(ecosystem, package_name):
+        return {
+            "info": {
+                "name": "requests",
+                "version": "2.34.2",
+                "summary": "Python HTTP for Humans."
+            }
+        }
+
+    async def mock_get_vulnerabilities(name, version, ecosystem):
+        assert name == "requests"
+        assert version == "2.34.2"
+        assert ecosystem == "pypi"
+        return [
+            {"id": "TEST-001", "severity": "high"}
+        ]
+
+    def mock_analyze_package(package, version):
+        return {
+            "name": "requests",
+            "version": version,
+            "description": None
+        }
+
+    monkeypatch.setattr(
+        "main.get_package_for_ecosystem",
+        mock_get_package
+    )
+    monkeypatch.setattr(
+        "main.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "main.analyze_package",
+        mock_analyze_package
+    )
+
+    response = client.get("/scan/ecosystem/pypi/requests")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["package"]["name"] == "requests"
+    assert data["package"]["ecosystem"] == "pypi"
+    assert data["package"]["version"] == "2.34.2"
+    assert data["security"]["high"] == 1
+    assert data["security"]["total_vulnerabilities"] == 1
+
+
+def test_scan_package_for_ecosystem_maven(monkeypatch):
+    async def mock_get_package(ecosystem, package_name):
+        return {
+            "name": "org.apache.commons:commons-lang3",
+            "version": "3.21.0",
+            "description": "Apache Commons Lang"
+        }
+
+    async def mock_get_vulnerabilities(name, version, ecosystem):
+        assert name == "org.apache.commons:commons-lang3"
+        assert version == "3.21.0"
+        assert ecosystem == "maven"
+        return [
+            {"id": "TEST-002", "severity": "moderate"}
+        ]
+
+    def mock_analyze_package(package, version):
+        return {
+            "name": package["name"],
+            "version": version,
+            "description": package["description"]
+        }
+
+    monkeypatch.setattr(
+        "main.get_package_for_ecosystem",
+        mock_get_package
+    )
+    monkeypatch.setattr(
+        "main.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "main.analyze_package",
+        mock_analyze_package
+    )
+
+    response = client.get(
+        "/scan/ecosystem/maven/org.apache.commons:commons-lang3"
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["package"]["ecosystem"] == "maven"
+    assert data["package"]["version"] == "3.21.0"
+    assert data["security"]["moderate"] == 1
+
+
+def test_scan_package_for_ecosystem_unsupported():
+    response = client.get("/scan/ecosystem/unsupported/example")
+
+    assert response.status_code == 400
+    assert "Unsupported ecosystem" in response.json()["detail"]
+
+
+def test_scan_package_for_ecosystem_not_found(monkeypatch):
+    async def mock_get_package(ecosystem, package_name):
+        return None
+
+    monkeypatch.setattr(
+        "main.get_package_for_ecosystem",
+        mock_get_package
+    )
+
+    response = client.get("/scan/ecosystem/npm/nonexistent-package")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Package not found"
