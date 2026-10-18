@@ -1,6 +1,12 @@
 venv/
 backend/venv/
 node_modules/
-__pycache__/
 *.pyc
 .env
+# Python testing and coverage
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+__pycache__/
+*.py[cod]

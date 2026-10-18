@@ -30,12 +30,44 @@ def home():
     return {"message": "SecureLens AI Backend Running"}
 
 
-@app.get("/package/{package_name}")
+@app.get("/package/generic/{package_name:path}")
 async def package_info(package_name: str):
+    if ":" in package_name:
+        try:
+            package = await get_package_for_ecosystem(
+                "maven",
+                package_name
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=str(exc)
+            )
+
+        if package is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Maven package not found"
+            )
+
+        return {
+            "name": package.get("name"),
+            "ecosystem": "maven",
+            "description": package.get("description"),
+            "version": package.get("version"),
+            "repository": package.get("repository"),
+            "maintainers": package.get("maintainers", []),
+            "developers": package.get("developers", []),
+            "organization": package.get("organization")
+        }
+
     package = await get_package(package_name)
 
     if package is None:
-        return {"error": "Package not found"}
+        raise HTTPException(
+            status_code=404,
+            detail="Package not found"
+        )
 
     return {
         "name": package.get("name"),
@@ -125,48 +157,77 @@ async def package_info_for_ecosystem(
     return response
 
 
-@app.get("/scan/{package_name}")
+@app.get("/scan/generic/{package_name:path}")
 async def scan_package(package_name: str):
-    package = await get_package(package_name)
+    ecosystem = "maven" if ":" in package_name else "npm"
+
+    try:
+        package = await get_package_for_ecosystem(
+            ecosystem,
+            package_name
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
 
     if package is None:
-        return {"error": "Package not found"}
+        raise HTTPException(
+            status_code=404,
+            detail="Package not found"
+        )
 
-    version = package.get("dist-tags", {}).get("latest")
+    if ecosystem == "npm":
+        version = package.get("dist-tags", {}).get("latest")
+    else:
+        version = package.get("version")
+
+    if not version:
+        raise HTTPException(
+            status_code=404,
+            detail="Package version could not be determined"
+        )
 
     vulnerabilities = await get_vulnerabilities(
         package_name,
-        version
+        version,
+        ecosystem
     )
 
-    result = analyze_package(package,version)
+    result = analyze_package(package, version)
 
-    critical = 0
-    high = 0
-    moderate = 0
-    low = 0
+    if ecosystem == "maven":
+        result["name"] = package.get("name")
+        result["description"] = package.get("description")
 
-    for vuln in vulnerabilities:
-        severity = vuln.get("severity", "").lower()
+    critical = sum(
+        1 for vuln in vulnerabilities
+        if vuln.get("severity", "").lower() == "critical"
+    )
 
-        if severity == "critical":
-            critical += 1
-        elif severity == "high":
-            high += 1
-        elif severity in ["moderate", "medium"]:
-            moderate += 1
-        elif severity == "low":
-            low += 1
+    high = sum(
+        1 for vuln in vulnerabilities
+        if vuln.get("severity", "").lower() == "high"
+    )
 
-    total = len(vulnerabilities)
+    moderate = sum(
+        1 for vuln in vulnerabilities
+        if vuln.get("severity", "").lower() in ["moderate", "medium"]
+    )
 
-    if critical > 0:
+    low = sum(
+        1 for vuln in vulnerabilities
+        if vuln.get("severity", "").lower() == "low"
+    )
+
+    if critical:
         risk = "critical"
-    elif high > 0:
+    elif high:
         risk = "high"
-    elif moderate > 0:
+    elif moderate:
         risk = "moderate"
-    elif low > 0:
+    elif low:
         risk = "low"
     else:
         risk = "safe"
@@ -174,12 +235,13 @@ async def scan_package(package_name: str):
     return {
         "package": {
             "name": result.get("name"),
+            "ecosystem": ecosystem,
             "version": result.get("version"),
             "description": result.get("description")
         },
         "security": {
             "risk": risk,
-            "total_vulnerabilities": total,
+            "total_vulnerabilities": len(vulnerabilities),
             "critical": critical,
             "high": high,
             "moderate": moderate,
