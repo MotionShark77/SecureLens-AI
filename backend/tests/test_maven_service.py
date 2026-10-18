@@ -262,3 +262,54 @@ def test_parse_pom_dependencies_includes_compile_dependencies():
         "org.example:library-a": "1.2.0",
         "org.example:library-b": "2.0.0"
     }
+
+def test_parse_pom_dependencies_resolves_properties():
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <properties>
+            <spring.version>6.2.0</spring.version>
+        </properties>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+                <version>${spring.version}</version>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    dependencies = _parse_pom_dependencies(pom)
+
+    assert dependencies == {
+        "org.springframework:spring-core": "6.2.0"
+    }
+
+def test_parse_pom_dependencies_resolves_dependency_management():
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>6.2.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    dependencies = _parse_pom_dependencies(pom)
+
+    assert dependencies == {
+        "org.springframework:spring-core": "6.2.0"
+    }

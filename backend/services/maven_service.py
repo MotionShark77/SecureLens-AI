@@ -35,25 +35,122 @@ def _parse_pom_dependencies(pom_content):
     except ET.ParseError:
         return {}
 
-    namespace = ""
-
     if root.tag.startswith("{"):
         namespace = root.tag.split("}")[0] + "}"
+    else:
+        namespace = ""
 
-    dependencies = root.find(
+    # Step 1: Read properties defined in this POM.
+    properties = {}
+
+    properties_element = root.find(f"{namespace}properties")
+
+    if properties_element is not None:
+        for prop in properties_element:
+            property_name = prop.tag.split("}")[-1]
+
+            if prop.text:
+                properties[property_name] = prop.text.strip()
+
+    # Also support basic project/pom built-in properties.
+    project_group = root.findtext(f"{namespace}groupId")
+    project_artifact = root.findtext(f"{namespace}artifactId")
+    project_version = root.findtext(f"{namespace}version")
+
+    parent = root.find(f"{namespace}parent")
+
+    if parent is not None:
+        parent_group = parent.findtext(f"{namespace}groupId")
+        parent_version = parent.findtext(f"{namespace}version")
+
+        if not project_group:
+            project_group = parent_group
+
+        if not project_version:
+            project_version = parent_version
+
+    if project_group:
+        properties["project.groupId"] = project_group
+        properties["pom.groupId"] = project_group
+
+    if project_artifact:
+        properties["project.artifactId"] = project_artifact
+        properties["pom.artifactId"] = project_artifact
+
+    if project_version:
+        properties["project.version"] = project_version
+        properties["pom.version"] = project_version
+
+    # Resolve property references, including references to other properties.
+    def resolve_properties(value):
+        if not value:
+            return None
+
+        # Repeat to allow simple nested property references.
+        for _ in range(10):
+            updated = re.sub(
+                r"\$\{([^}]+)\}",
+                lambda match: properties.get(
+                    match.group(1),
+                    match.group(0)
+                ),
+                value
+            )
+
+            if updated == value:
+                break
+
+            value = updated
+
+        # If any unresolved property remains, return None.
+        if "${" in value:
+            return None
+
+        return value.strip()
+
+    # Step 2: Read dependencyManagement versions.
+    managed_versions = {}
+
+    management_element = root.find(
+        f"{namespace}dependencyManagement/"
         f"{namespace}dependencies"
     )
 
-    print("POM root:", root.tag)
-    print("Namespace:", namespace)
-    print("Dependencies element:", dependencies)
+    if management_element is not None:
+        for dependency in management_element.findall(
+            f"{namespace}dependency"
+        ):
+            group_id = dependency.findtext(
+                f"{namespace}groupId"
+            )
+            artifact_id = dependency.findtext(
+                f"{namespace}artifactId"
+            )
+            version = dependency.findtext(
+                f"{namespace}version"
+            )
 
-    if dependencies is None:
+            if not group_id or not artifact_id or not version:
+                continue
+
+            version = resolve_properties(version)
+
+            if version:
+                managed_versions[
+                    (group_id.strip(), artifact_id.strip())
+                ] = version
+
+    # Step 3: Parse direct dependencies.
+    dependencies_element = root.find(
+        f"{namespace}dependencies"
+    )
+
+    if dependencies_element is None:
         return {}
 
     result = {}
 
-    for dependency in dependencies.findall(
+    for dependency in dependencies_element.findall(
         f"{namespace}dependency"
     ):
         group_id = dependency.findtext(
@@ -70,33 +167,29 @@ def _parse_pom_dependencies(pom_content):
             default="compile"
         )
 
-        print(
-            "Dependency:",
-            group_id,
-            artifact_id,
-            version,
-            scope
-        )
-
         if not group_id or not artifact_id:
-            print("Skipped: missing groupId or artifactId")
             continue
 
-        if scope in ["test", "provided", "system"]:
-            print("Skipped: excluded scope")
+        group_id = group_id.strip()
+        artifact_id = artifact_id.strip()
+        scope = (scope or "compile").strip()
+
+        if scope in {"test", "provided", "system"}:
             continue
 
-        if not version or "${" in version:
-            print("Skipped: missing version or unresolved property")
+        # Prefer an explicit version; otherwise use dependencyManagement.
+        if version:
+            version = resolve_properties(version)
+        else:
+            version = managed_versions.get(
+                (group_id, artifact_id)
+            )
+
+        # Do not submit dependencies with unknown versions to the scanner.
+        if not version:
             continue
 
-        package_name = f"{group_id}:{artifact_id}"
-        result[package_name] = version
-
-    print(
-        "Direct dependency count:",
-        len(dependencies.findall(f"{namespace}dependency"))
-    )
+        result[f"{group_id}:{artifact_id}"] = version
 
     return result
 
