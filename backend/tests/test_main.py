@@ -599,3 +599,126 @@ def test_upload_requirements_txt(monkeypatch):
 
     assert data["project"]["ecosystem"] == "pypi"
     assert data["project"]["total_dependencies"] == 2
+
+def test_upload_pom_with_managed_dependency(monkeypatch):
+    import asyncio
+
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        assert ecosystem == "maven"
+        assert dependencies == {
+            "org.springframework:spring-core": "6.2.0"
+        }
+
+        return []
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+
+        <groupId>com.example</groupId>
+        <artifactId>test-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>6.2.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                pom,
+                "application/xml"
+            )
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["project"]["ecosystem"] == "maven"
+    assert data["project"]["total_dependencies"] == 0
+
+def test_upload_pom_resolves_managed_dependency(monkeypatch):
+    scanned_dependencies = {}
+
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        scanned_dependencies["dependencies"] = dependencies
+        scanned_dependencies["ecosystem"] = ecosystem
+
+        return []
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+
+        <groupId>com.example</groupId>
+        <artifactId>test-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>6.2.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                pom,
+                "application/xml"
+            )
+        }
+    )
+
+    assert response.status_code == 200, (
+        f"Upload failed: {response.status_code} - {response.text}"
+    )
+
+    assert scanned_dependencies["ecosystem"] == "maven"
+
+    assert scanned_dependencies["dependencies"] == {
+        "org.springframework:spring-core": "6.2.0"
+    }

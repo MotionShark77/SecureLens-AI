@@ -715,6 +715,118 @@ async def upload_package(
                         "type": "property"
                     }
 
+                # Read project properties.
+        properties = {}
+
+        properties_element = root.find(
+            f"{namespace}properties"
+        )
+
+        if properties_element is not None:
+            for prop in properties_element:
+                if prop.text:
+                    property_name = prop.tag.split("}")[-1]
+                    properties[property_name] = prop.text.strip()
+
+        # Read basic project coordinates.
+        project_group = root.findtext(
+            f"{namespace}groupId"
+        )
+        project_artifact = root.findtext(
+            f"{namespace}artifactId"
+        )
+        project_version = root.findtext(
+            f"{namespace}version"
+        )
+
+        parent = root.find(
+            f"{namespace}parent"
+        )
+
+        if parent is not None:
+            parent_group = parent.findtext(
+                f"{namespace}groupId"
+            )
+            parent_version = parent.findtext(
+                f"{namespace}version"
+            )
+
+            if not project_group:
+                project_group = parent_group
+
+            if not project_version:
+                project_version = parent_version
+
+        if project_group:
+            properties["project.groupId"] = project_group
+            properties["pom.groupId"] = project_group
+
+        if project_artifact:
+            properties["project.artifactId"] = project_artifact
+            properties["pom.artifactId"] = project_artifact
+
+        if project_version:
+            properties["project.version"] = project_version
+            properties["pom.version"] = project_version
+
+        # Resolve local property references.
+        def resolve_pom_property(value):
+            if not value:
+                return None
+
+            for _ in range(10):
+                updated = re.sub(
+                    r"\$\{([^}]+)\}",
+                    lambda match: properties.get(
+                        match.group(1),
+                        match.group(0)
+                    ),
+                    value
+                )
+
+                if updated == value:
+                    break
+
+                value = updated
+
+            if "${" in value:
+                return None
+
+            return value.strip()
+
+        # Read versions declared in dependencyManagement.
+        managed_versions = {}
+
+        management_element = root.find(
+            f"{namespace}dependencyManagement/"
+            f"{namespace}dependencies"
+        )
+
+        if management_element is not None:
+            for dependency in management_element.findall(
+                f"{namespace}dependency"
+            ):
+                group_id = dependency.findtext(
+                    f"{namespace}groupId"
+                )
+                artifact_id = dependency.findtext(
+                    f"{namespace}artifactId"
+                )
+                version = dependency.findtext(
+                    f"{namespace}version"
+                )
+
+                if not group_id or not artifact_id or not version:
+                    continue
+
+                version = resolve_pom_property(version)
+
+                if version:
+                    managed_versions[
+                        (group_id.strip(), artifact_id.strip())
+                    ] = version
+
+        # Parse direct dependencies.
         dependencies_element = root.find(
             f"{namespace}dependencies"
         )
@@ -737,35 +849,30 @@ async def upload_package(
                     default="compile"
                 )
 
-                if scope in (
+                if not group_id or not artifact_id:
+                    continue
+
+                group_id = group_id.strip()
+                artifact_id = artifact_id.strip()
+                scope = (scope or "compile").strip()
+
+                if scope in {
                     "test",
                     "provided",
                     "system",
                     "import"
-                ):
+                }:
                     continue
 
-                if not group_id or not artifact_id:
-                    continue
+                if version:
+                    version = resolve_pom_property(version)
+                else:
+                    version = managed_versions.get(
+                        (group_id, artifact_id)
+                    )
 
                 if not version:
                     continue
-
-                if "${" in version:
-                    property_name = version.strip("${}")
-
-                    if property_name in {
-                        key.split(":", 1)[1]
-                        for key in all_dependencies
-                        if key.startswith("__property__:")
-                    }:
-                        version = next(
-                            value["version"]
-                            for key, value in all_dependencies.items()
-                            if key == f"__property__:{property_name}"
-                        )
-                    else:
-                        continue
 
                 package_name = f"{group_id}:{artifact_id}"
 
@@ -773,12 +880,6 @@ async def upload_package(
                     "version": version,
                     "type": "production"
                 }
-
-        all_dependencies = {
-            name: value
-            for name, value in all_dependencies.items()
-            if not name.startswith("__property__:")
-        }
 
     if not all_dependencies:
         raise HTTPException(
