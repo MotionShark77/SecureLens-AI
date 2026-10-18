@@ -14,7 +14,7 @@ def test_root():
     assert response.status_code == 200
 
 def test_upload_package(monkeypatch):
-    async def mock_scan_dependencies(dependencies):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
         return [
             {
                 "name": "lodash",
@@ -82,7 +82,7 @@ def test_upload_package(monkeypatch):
     assert data["severity"]["low"] == 0
 
 def test_upload_package_detail(monkeypatch):
-    async def mock_scan_dependencies(dependencies):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
         return [
             {
                 "name": "lodash",
@@ -209,7 +209,7 @@ def test_upload_package_rejects_invalid_dependency_version():
 
 def test_upload_package_classifies_dependency_types(monkeypatch):
 
-    async def mock_scan_dependencies(dependencies):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
         return [
             {
                 "name": "production-package",
@@ -446,3 +446,156 @@ def test_scan_package_for_ecosystem_not_found(monkeypatch):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Package not found"
+
+def test_scan_project_defaults_to_npm(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        assert ecosystem == "npm"
+        assert dependencies == {"express": "4.21.0"}
+        return []
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    response = client.post(
+        "/scan-project",
+        json={
+            "dependencies": {
+                "express": "4.21.0"
+            }
+        }
+    )
+
+    assert response.status_code == 200
+    assert response.json()["project"]["risk"] == "safe"
+
+
+def test_scan_project_supports_pypi(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        assert ecosystem == "pypi"
+        return []
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    response = client.post(
+        "/scan-project",
+        json={
+            "ecosystem": "pypi",
+            "dependencies": {
+                "requests": "2.32.0"
+            }
+        }
+    )
+
+    assert response.status_code == 200
+
+
+def test_scan_project_supports_maven(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        assert ecosystem == "maven"
+        return []
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    response = client.post(
+        "/scan-project",
+        json={
+            "ecosystem": "maven",
+            "dependencies": {
+                "org.apache.commons:commons-lang3": "3.14.0"
+            }
+        }
+    )
+
+    assert response.status_code == 200
+
+
+def test_scan_project_rejects_unsupported_ecosystem():
+    response = client.post(
+        "/scan-project",
+        json={
+            "ecosystem": "unsupported",
+            "dependencies": {
+                "example": "1.0.0"
+            }
+        }
+    )
+
+    assert response.status_code == 400
+
+
+def test_scan_project_rejects_invalid_dependencies():
+    response = client.post(
+        "/scan-project",
+        json={
+            "ecosystem": "npm",
+            "dependencies": []
+        }
+    )
+
+    assert response.status_code == 400
+
+def test_upload_requirements_txt(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        assert ecosystem == "pypi"
+        assert dependencies == {
+            "requests": "==2.32.0",
+            "flask": ">=3.0.0"
+        }
+
+        return [
+            {
+                "name": "requests",
+                "version": "==2.32.0",
+                "risk": "safe",
+                "trust_score": 90,
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "remediation": []
+            },
+            {
+                "name": "flask",
+                "version": ">=3.0.0",
+                "risk": "safe",
+                "trust_score": 90,
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "remediation": []
+            }
+        ]
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "requirements.txt",
+                "requests==2.32.0\nflask>=3.0.0\n",
+                "text/plain"
+            )
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["project"]["ecosystem"] == "pypi"
+    assert data["project"]["total_dependencies"] == 2

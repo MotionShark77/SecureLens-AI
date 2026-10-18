@@ -1,6 +1,8 @@
 from fastapi import FastAPI,UploadFile,File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import json
+import re
+import xml.etree.ElementTree as ET
 from services.npm_service import get_package,get_package_version
 from services.security_service import analyze_package
 from services.vulnerability_service import get_vulnerabilities
@@ -425,15 +427,40 @@ async def scan_package_for_ecosystem(
 
 @app.post("/scan-project")
 async def scan_project(data: dict):
+    ecosystem = data.get("ecosystem", "npm")
+
+    if not isinstance(ecosystem, str):
+        raise HTTPException(
+            status_code=400,
+            detail="Ecosystem must be a string"
+        )
+
+    ecosystem = ecosystem.lower()
+
+    if ecosystem not in {"npm", "pypi", "maven"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported ecosystem"
+        )
 
     dependencies = data.get("dependencies", {})
 
-    if not dependencies:
-        return {
-            "error": "No dependencies found"
-        }
+    if not isinstance(dependencies, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Dependencies must be a JSON object"
+        )
 
-    results = await scan_dependencies(dependencies)
+    if not dependencies:
+        raise HTTPException(
+            status_code=400,
+            detail="No dependencies found"
+        )
+
+    results = await scan_dependencies(
+        dependencies,
+        ecosystem=ecosystem
+    )
 
     critical = 0
     high = 0
@@ -479,11 +506,16 @@ async def upload_package(
     file: UploadFile = File(...),
     detail: bool = False
 ):
-    if not file.filename.lower().endswith(".json"):
+    filename = (file.filename or "").lower()
+
+    if not filename.endswith(
+        (".json", ".txt", ".xml")
+    ):
         raise HTTPException(
             status_code=400,
-            detail="Please upload a JSON file"
+            detail="Supported files: package.json, requirements.txt, pom.xml"
         )
+
     content = await file.read(MAX_UPLOAD_SIZE + 1)
 
     if len(content) > MAX_UPLOAD_SIZE:
@@ -493,91 +525,276 @@ async def upload_package(
         )
 
     try:
-        package_data = json.loads(content)
-    except json.JSONDecodeError:
+        text_content = content.decode("utf-8")
+    except UnicodeDecodeError:
         raise HTTPException(
             status_code=400,
-            detail="Invalid JSON file"
+            detail="File must use UTF-8 encoding"
         )
 
-    dependencies = package_data.get("dependencies", {})
-    dev_dependencies = package_data.get("devDependencies", {})
-
-    if not isinstance(package_data, dict):
-        raise HTTPException(
-            status_code=400,
-            detail="package.json must contain a JSON object"
-        )
-
-    package_name = package_data.get("name")
-
-    if package_name is not None and not isinstance(package_name, str):
-        raise HTTPException(
-            status_code=400,
-            detail="Package name must be a string"
-        )
-
-    dependencies = package_data.get("dependencies", {})
-    dev_dependencies = package_data.get("devDependencies", {})
-
-    if not isinstance(dependencies, dict):
-        raise HTTPException(
-            status_code=400,
-            detail="dependencies must be a JSON object"
-        )
-
-    for dependency_name, version in {
-        **dependencies,
-        **dev_dependencies
-    }.items():
-        if not isinstance(dependency_name, str):
-            raise HTTPException(
-                status_code=400,
-                detail="Dependency names must be strings"
-            )
-
-        if not isinstance(version, str):
-            raise HTTPException(
-                status_code=400,
-                detail="Dependency versions must be strings"
-            )
-
-    if not isinstance(dev_dependencies, dict):
-        raise HTTPException(
-            status_code=400,
-            detail="devDependencies must be a JSON object"
-        )
-
-    if not dependencies and not dev_dependencies:
-        return {
-            "error": "No dependencies found in the uploaded JSON file"
-        }
-
+    ecosystem = None
+    project_name = "Unnamed Project"
     all_dependencies = {}
 
-    for name, version in dependencies.items():
-        all_dependencies[name] = {
-            "version": version,
-            "type": "production"
-        }
+    if filename.endswith(".json"):
+        ecosystem = "npm"
 
-    for name, version in dev_dependencies.items():
-        all_dependencies[name] = {
-            "version": version,
-            "type": "development"
+        try:
+            package_data = json.loads(text_content)
+        except json.JSONDecodeError:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid JSON file"
+            )
+
+        if not isinstance(package_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="package.json must contain a JSON object"
+            )
+
+        project_name = package_data.get(
+            "name",
+            "Unnamed Project"
+        )
+
+        if not isinstance(project_name, str):
+            raise HTTPException(
+                status_code=400,
+                detail="Package name must be a string"
+            )
+
+        dependencies = package_data.get(
+            "dependencies",
+            {}
+        )
+        dev_dependencies = package_data.get(
+            "devDependencies",
+            {}
+        )
+
+        if not isinstance(dependencies, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="dependencies must be a JSON object"
+            )
+
+        if not isinstance(dev_dependencies, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="devDependencies must be a JSON object"
+            )
+
+        for dependency_name, version in {
+            **dependencies,
+            **dev_dependencies
+        }.items():
+            if not isinstance(dependency_name, str):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Dependency names must be strings"
+                )
+
+            if not isinstance(version, str):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Dependency versions must be strings"
+                )
+
+        for name, version in dependencies.items():
+            all_dependencies[name] = {
+                "version": version,
+                "type": "production"
+            }
+
+        for name, version in dev_dependencies.items():
+            all_dependencies[name] = {
+                "version": version,
+                "type": "development"
+            }
+
+    elif filename.endswith(".txt"):
+        ecosystem = "pypi"
+
+        for line in text_content.splitlines():
+            line = line.strip()
+
+            if not line or line.startswith("#"):
+                continue
+
+            if line.startswith(("-r ", "--requirement ")):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Nested requirements files are not supported"
+                )
+
+            if line.startswith(("-e ", "--editable ")):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Editable requirements are not supported"
+                )
+
+            if line.startswith("-"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Requirements file contains an unsupported option"
+                )
+
+            match = re.match(
+                r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[([A-Za-z0-9_,.-]+)\])?(?:\s*(===|==|~=|!=|<=|>=|<|>)\s*([^\s;]+))?(?:\s*;.*)?$",
+                line
+            )
+
+            if not match:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid requirement: {line}"
+                )
+
+            name = match.group(1)
+            operator = match.group(3)
+            version = match.group(4)
+
+            if operator and version:
+                version_spec = f"{operator}{version}"
+            else:
+                version_spec = "latest"
+
+            all_dependencies[name] = {
+                "version": version_spec,
+                "type": "production"
+            }
+
+    else:
+        ecosystem = "maven"
+
+        try:
+            root = ET.fromstring(text_content)
+        except ET.ParseError:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid Maven POM XML"
+            )
+
+        namespace = ""
+
+        if root.tag.startswith("{"):
+            namespace = root.tag.split("}")[0] + "}"
+
+        project_name = (
+            root.findtext(f"{namespace}name")
+            or root.findtext(f"{namespace}artifactId")
+            or "Unnamed Project"
+        )
+
+        properties = root.find(
+            f"{namespace}properties"
+        )
+
+        project_version = root.findtext(
+            f"{namespace}version"
+        )
+
+        if not project_version:
+            parent = root.find(
+                f"{namespace}parent"
+            )
+
+            if parent is not None:
+                project_version = parent.findtext(
+                    f"{namespace}version"
+                )
+
+        if properties is not None:
+            for prop in properties:
+                if prop.text:
+                    all_dependencies[
+                        f"__property__:{prop.tag.split('}')[-1]}"
+                    ] = {
+                        "version": prop.text.strip(),
+                        "type": "property"
+                    }
+
+        dependencies_element = root.find(
+            f"{namespace}dependencies"
+        )
+
+        if dependencies_element is not None:
+            for dependency in dependencies_element.findall(
+                f"{namespace}dependency"
+            ):
+                group_id = dependency.findtext(
+                    f"{namespace}groupId"
+                )
+                artifact_id = dependency.findtext(
+                    f"{namespace}artifactId"
+                )
+                version = dependency.findtext(
+                    f"{namespace}version"
+                )
+                scope = dependency.findtext(
+                    f"{namespace}scope",
+                    default="compile"
+                )
+
+                if scope in (
+                    "test",
+                    "provided",
+                    "system",
+                    "import"
+                ):
+                    continue
+
+                if not group_id or not artifact_id:
+                    continue
+
+                if not version:
+                    continue
+
+                if "${" in version:
+                    property_name = version.strip("${}")
+
+                    if property_name in {
+                        key.split(":", 1)[1]
+                        for key in all_dependencies
+                        if key.startswith("__property__:")
+                    }:
+                        version = next(
+                            value["version"]
+                            for key, value in all_dependencies.items()
+                            if key == f"__property__:{property_name}"
+                        )
+                    else:
+                        continue
+
+                package_name = f"{group_id}:{artifact_id}"
+
+                all_dependencies[package_name] = {
+                    "version": version,
+                    "type": "production"
+                }
+
+        all_dependencies = {
+            name: value
+            for name, value in all_dependencies.items()
+            if not name.startswith("__property__:")
         }
 
     if not all_dependencies:
-        return {
-            "error": "No dependencies found in package.json"
-        }
+        raise HTTPException(
+            status_code=400,
+            detail="No supported dependencies found in the uploaded file"
+        )
 
-    dependency_versions = {}
+    dependency_versions = {
+        name: info["version"]
+        for name, info in all_dependencies.items()
+    }
 
-    for name, info in all_dependencies.items():
-        dependency_versions[name] = info["version"]
-
-    results = await scan_dependencies(dependency_versions)
+    results = await scan_dependencies(
+        dependency_versions,
+        ecosystem=ecosystem
+    )
 
     for result in results:
         result["type"] = all_dependencies[
@@ -596,38 +813,46 @@ async def upload_package(
 
         result["priority_score"] = priority["priority_score"]
         result["priority"] = priority["priority"]
-        result["remediation_available"] = priority["remediation_available"]
+        result["remediation_available"] = priority[
+            "remediation_available"
+        ]
 
-    critical = 0
-    high = 0
-    moderate = 0
-    low = 0
-
-    for package in results:
-        critical += package.get("critical", 0)
-        high += package.get("high", 0)
-        moderate += package.get("moderate", 0)
-        low += package.get("low", 0)
+    critical = sum(
+        package.get("critical", 0)
+        for package in results
+    )
+    high = sum(
+        package.get("high", 0)
+        for package in results
+    )
+    moderate = sum(
+        package.get("moderate", 0)
+        for package in results
+    )
+    low = sum(
+        package.get("low", 0)
+        for package in results
+    )
 
     total = critical + high + moderate + low
 
-    if critical > 0:
+    if critical:
         risk = "critical"
-    elif high > 0:
+    elif high:
         risk = "high"
-    elif moderate > 0:
+    elif moderate:
         risk = "moderate"
-    elif low > 0:
+    elif low:
         risk = "low"
     else:
         risk = "safe"
 
     project_score = calculate_project_score(results)
 
-
     response = {
         "project": {
-            "name": package_data.get("name", "Unnamed Project"),
+            "name": project_name,
+            "ecosystem": ecosystem,
             "total_dependencies": len(results),
             "total_vulnerabilities": total,
             "risk": risk,
@@ -652,7 +877,8 @@ async def upload_package(
                 "type": package["type"],
                 "risk": package["risk"],
                 "total_vulnerabilities": package.get(
-                    "total_vulnerabilities", 0
+                    "total_vulnerabilities",
+                    0
                 )
             }
             for package in results
