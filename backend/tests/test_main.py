@@ -722,3 +722,73 @@ def test_upload_pom_resolves_managed_dependency(monkeypatch):
     assert scanned_dependencies["dependencies"] == {
         "org.springframework:spring-core": "6.2.0"
     }
+
+def test_upload_requirements_rejects_nested_file():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "requirements.txt",
+                "-r base.txt\n",
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Nested requirements files are not supported"
+    )
+
+
+def test_upload_requirements_rejects_editable_install():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "requirements.txt",
+                "-e ./local-package\n",
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Editable requirements are not supported"
+    )
+
+
+def test_upload_requirements_rejects_unsupported_option():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "requirements.txt",
+                "--index-url https://example.com/simple\n",
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Requirements file contains an unsupported option"
+    )
+
+def test_upload_requirements_rejects_invalid_syntax():
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "requirements.txt",
+                "requests===\n",
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Invalid requirement: requests==="
+    )

@@ -641,14 +641,17 @@ async def upload_package(
                 )
 
             match = re.match(
-                r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[([A-Za-z0-9_,.-]+)\])?(?:\s*(===|==|~=|!=|<=|>=|<|>)\s*([^\s;]+))?(?:\s*;.*)?$",
-                line
+                r"^([A-Za-z0-9][A-Za-z0-9._-]*)"
+                r"(?:\[([A-Za-z0-9_,.-]+)\])?"
+                r"(?:\s*(===|==|~=|!=|<=|>=|<|>)\s*([^\s;]+))?"
+                r"(?:\s*;.*)?$",
+                line,
             )
 
-            if not match:
+            if not match or line.rstrip().endswith(("===", "==", "~=", "!=", "<=", ">=", "<", ">")):
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invalid requirement: {line}"
+                    detail=f"Invalid requirement: {line}",
                 )
 
             name = match.group(1)
