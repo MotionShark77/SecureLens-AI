@@ -288,23 +288,28 @@ async def _fetch_parent_pom(group_id, artifact_id, version):
         f"{artifact_id}-{version}.pom"
     )
 
-    async with httpx.AsyncClient(
-        trust_env=False,
-        timeout=15.0
-    ) as client:
-        response = await client.get(pom_url)
+    try:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            timeout=15.0,
+        ) as client:
+            response = await client.get(pom_url)
 
-        if response.status_code == 404:
-            return None
+            if response.status_code == 404:
+                return None
 
-        response.raise_for_status()
+            response.raise_for_status()
 
-        try:
-            ET.fromstring(response.text)
-        except ET.ParseError:
-            return None
+            try:
+                ET.fromstring(response.text)
+            except ET.ParseError:
+                return None
 
-        return response.text
+            return response.text
+
+    except httpx.RequestError:
+        # Handle connection failures, timeouts, and transport errors.
+        return None
 
 async def _resolve_parent_dependencies(pom_content, visited=None):
     if visited is None:
