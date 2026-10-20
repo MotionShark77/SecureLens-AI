@@ -267,7 +267,175 @@ def _parse_pom_metadata(pom_content):
         "developers": developers,
         "organization": organization
     }
-    
+
+async def _fetch_parent_pom(group_id, artifact_id, version):
+    if not group_id or not artifact_id or not version:
+        return None
+
+    group_path = group_id.replace(".", "/")
+
+    pom_url = (
+        "https://repo1.maven.org/maven2/"
+        f"{group_path}/{artifact_id}/{version}/"
+        f"{artifact_id}-{version}.pom"
+    )
+
+    async with httpx.AsyncClient(
+        trust_env=False,
+        timeout=15.0
+    ) as client:
+        response = await client.get(pom_url)
+
+        if response.status_code == 404:
+            return None
+
+        response.raise_for_status()
+
+        try:
+            ET.fromstring(response.text)
+        except ET.ParseError:
+            return None
+
+        return response.text
+
+async def _resolve_parent_dependencies(pom_content, visited=None):
+    if visited is None:
+        visited = set()
+
+    try:
+        root = ET.fromstring(pom_content)
+    except ET.ParseError:
+        return {}
+
+    if root.tag.startswith("{"):
+        namespace = root.tag.split("}")[0] + "}"
+    else:
+        namespace = ""
+
+    # Extract parent coordinates.
+    parent = root.find(f"{namespace}parent")
+
+    if parent is None:
+        return {}
+
+    group_id = parent.findtext(f"{namespace}groupId")
+    artifact_id = parent.findtext(f"{namespace}artifactId")
+    version = parent.findtext(f"{namespace}version")
+
+    if not group_id or not artifact_id or not version:
+        return {}
+
+    coordinates = (group_id.strip(), artifact_id.strip(), version.strip())
+
+    # Prevent circular parent references.
+    if coordinates in visited:
+        return {}
+
+    visited.add(coordinates)
+
+    parent_content = await _fetch_parent_pom(
+        coordinates[0],
+        coordinates[1],
+        coordinates[2]
+    )
+
+    if not parent_content:
+        return {}
+
+    try:
+        parent_root = ET.fromstring(parent_content)
+    except ET.ParseError:
+        return {}
+
+    parent_namespace = (
+        parent_root.tag.split("}")[0] + "}"
+        if parent_root.tag.startswith("{")
+        else ""
+    )
+
+    # Resolve the parent's own inherited dependency information first.
+    inherited = await _resolve_parent_dependencies(
+        parent_content,
+        visited
+    )
+
+    # Collect properties defined in the parent.
+    properties = {}
+
+    properties_element = parent_root.find(
+        f"{parent_namespace}properties"
+    )
+
+    if properties_element is not None:
+        for prop in properties_element:
+            if prop.text:
+                properties[prop.tag.split("}")[-1]] = prop.text.strip()
+
+    # Resolve simple property references, including nested references.
+    def resolve_property(value):
+        if not value:
+            return None
+
+        for _ in range(10):
+            updated = re.sub(
+                r"\$\{([^}]+)\}",
+                lambda match: properties.get(
+                    match.group(1),
+                    match.group(0)
+                ),
+                value
+            )
+
+            if updated == value:
+                break
+
+            value = updated
+
+        if "${" in value:
+            return None
+
+        return value.strip()
+
+    # Extract managed dependency versions from the parent.
+    managed = {}
+
+    management = parent_root.find(
+        f"{parent_namespace}dependencyManagement/"
+        f"{parent_namespace}dependencies"
+    )
+
+    if management is not None:
+        for dependency in management.findall(
+            f"{parent_namespace}dependency"
+        ):
+            dependency_group = dependency.findtext(
+                f"{parent_namespace}groupId"
+            )
+            dependency_artifact = dependency.findtext(
+                f"{parent_namespace}artifactId"
+            )
+            dependency_version = dependency.findtext(
+                f"{parent_namespace}version"
+            )
+
+            if not dependency_group or not dependency_artifact:
+                continue
+
+            if dependency_version:
+                dependency_version = resolve_property(
+                    dependency_version
+                )
+
+            if dependency_version:
+                managed[
+                    f"{dependency_group.strip()}:{dependency_artifact.strip()}"
+                ] = dependency_version
+
+    # Child/nearer parent declarations should take precedence over
+    # declarations inherited from more distant ancestors.
+    inherited.update(managed)
+
+    return inherited
 
 async def _get_maven_versions(group_id, artifact_id):
     group_path = group_id.replace(".", "/")

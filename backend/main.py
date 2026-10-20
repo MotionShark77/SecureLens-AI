@@ -14,6 +14,7 @@ from services.pypi_service import (
     get_package as get_pypi_package,
     get_package_version as get_pypi_package_version
 )
+from services.maven_service import _resolve_parent_dependencies
 
 MAX_UPLOAD_SIZE = 2 * 1024 * 1024
 
@@ -690,34 +691,6 @@ async def upload_package(
             or "Unnamed Project"
         )
 
-        properties = root.find(
-            f"{namespace}properties"
-        )
-
-        project_version = root.findtext(
-            f"{namespace}version"
-        )
-
-        if not project_version:
-            parent = root.find(
-                f"{namespace}parent"
-            )
-
-            if parent is not None:
-                project_version = parent.findtext(
-                    f"{namespace}version"
-                )
-
-        if properties is not None:
-            for prop in properties:
-                if prop.text:
-                    all_dependencies[
-                        f"__property__:{prop.tag.split('}')[-1]}"
-                    ] = {
-                        "version": prop.text.strip(),
-                        "type": "property"
-                    }
-
                 # Read project properties.
         properties = {}
 
@@ -800,6 +773,18 @@ async def upload_package(
         # Read versions declared in dependencyManagement.
         managed_versions = {}
 
+        # First, inherit managed versions from the parent POM.
+        parent_dependencies = await _resolve_parent_dependencies(
+            text_content
+        )
+
+        for package_name, version in parent_dependencies.items():
+            group_id, artifact_id = package_name.split(":", 1)
+
+            managed_versions[(group_id, artifact_id)] = version
+
+        # Then apply dependencyManagement declared in this POM.
+        # Child declarations take precedence over inherited versions.
         management_element = root.find(
             f"{namespace}dependencyManagement/"
             f"{namespace}dependencies"

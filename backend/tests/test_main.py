@@ -792,3 +792,64 @@ def test_upload_requirements_rejects_invalid_syntax():
     assert response.json()["detail"] == (
         "Invalid requirement: requests==="
     )
+
+def test_upload_pom_inherits_parent_managed_dependency(monkeypatch):
+    scanned = {}
+
+    async def mock_resolve_parent_dependencies(pom_content):
+        return {
+            "org.springframework:spring-core": "6.2.0"
+        }
+
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        scanned["dependencies"] = dependencies
+        scanned["ecosystem"] = ecosystem
+        return []
+
+    monkeypatch.setattr(
+        "main._resolve_parent_dependencies",
+        mock_resolve_parent_dependencies
+    )
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies
+    )
+
+    child_pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+
+        <parent>
+            <groupId>com.example</groupId>
+            <artifactId>parent-project</artifactId>
+            <version>1.0.0</version>
+        </parent>
+
+        <artifactId>child-project</artifactId>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                child_pom,
+                "application/xml"
+            )
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    assert scanned["ecosystem"] == "maven"
+    assert scanned["dependencies"] == {
+        "org.springframework:spring-core": "6.2.0"
+    }

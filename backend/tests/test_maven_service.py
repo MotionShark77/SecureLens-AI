@@ -313,3 +313,118 @@ def test_parse_pom_dependencies_resolves_dependency_management():
     assert dependencies == {
         "org.springframework:spring-core": "6.2.0"
     }
+
+@pytest.mark.asyncio
+async def test_fetch_parent_pom(monkeypatch):
+    from services.maven_service import _fetch_parent_pom
+
+    parent_pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>com.example</groupId>
+        <artifactId>parent-project</artifactId>
+        <version>1.0.0</version>
+    </project>
+    """
+
+    class MockResponse:
+        status_code = 200
+        text = parent_pom
+
+        def raise_for_status(self):
+            pass
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            assert url.endswith(
+                "/com/example/parent-project/1.0.0/"
+                "parent-project-1.0.0.pom"
+            )
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.maven_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await _fetch_parent_pom(
+        "com.example",
+        "parent-project",
+        "1.0.0"
+    )
+
+    assert result == parent_pom
+
+@pytest.mark.asyncio
+async def test_parent_pom_provides_managed_dependency_version(monkeypatch):
+    from services.maven_service import _resolve_parent_dependencies
+
+    parent_pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>com.example</groupId>
+        <artifactId>parent-project</artifactId>
+        <version>1.0.0</version>
+
+        <properties>
+            <spring.version>6.2.0</spring.version>
+        </properties>
+
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>${spring.version}</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+    </project>
+    """
+
+    async def mock_fetch_parent_pom(group_id, artifact_id, version):
+        assert group_id == "com.example"
+        assert artifact_id == "parent-project"
+        assert version == "1.0.0"
+        return parent_pom
+
+    monkeypatch.setattr(
+        "services.maven_service._fetch_parent_pom",
+        mock_fetch_parent_pom
+    )
+
+    child_pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+
+        <parent>
+            <groupId>com.example</groupId>
+            <artifactId>parent-project</artifactId>
+            <version>1.0.0</version>
+        </parent>
+
+        <artifactId>child-project</artifactId>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    dependencies = await _resolve_parent_dependencies(child_pom)
+
+    assert dependencies == {
+        "org.springframework:spring-core": "6.2.0"
+    }
