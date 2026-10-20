@@ -853,3 +853,175 @@ def test_upload_pom_inherits_parent_managed_dependency(monkeypatch):
     assert scanned["dependencies"] == {
         "org.springframework:spring-core": "6.2.0"
     }
+
+def test_child_pom_managed_version_overrides_parent(
+    monkeypatch,
+):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    client = TestClient(app)
+
+    async def fake_resolve_parent_dependencies(pom_content):
+        return {
+            "org.springframework:spring-core": "6.2.0"
+        }
+
+    async def fake_scan_dependencies(
+        dependencies,
+        ecosystem="npm",
+    ):
+        assert ecosystem == "maven"
+        assert dependencies[
+            "org.springframework:spring-core"
+        ] == "6.3.0"
+
+        return [
+            {
+                "name": "org.springframework:spring-core",
+                "version": "6.3.0",
+                "type": "production",
+                "risk": "safe",
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "trust_score": 90,
+                "remediation": [],
+            }
+        ]
+
+    monkeypatch.setattr(
+        "main._resolve_parent_dependencies",
+        fake_resolve_parent_dependencies,
+    )
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        fake_scan_dependencies,
+    )
+
+    pom = """<?xml version="1.0"?>
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>com.example</groupId>
+        <artifactId>child-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>6.3.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                pom.encode(),
+                "application/xml",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+def test_explicit_dependency_version_overrides_managed_versions(
+    monkeypatch,
+):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    client = TestClient(app)
+
+    async def fake_resolve_parent_dependencies(pom_content):
+        return {
+            "org.springframework:spring-core": "6.2.0"
+        }
+
+    async def fake_scan_dependencies(
+        dependencies,
+        ecosystem="npm",
+    ):
+        assert ecosystem == "maven"
+        assert dependencies[
+            "org.springframework:spring-core"
+        ] == "6.4.0"
+
+        return [
+            {
+                "name": "org.springframework:spring-core",
+                "version": "6.4.0",
+                "type": "production",
+                "risk": "safe",
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "trust_score": 90,
+                "remediation": [],
+            }
+        ]
+
+    monkeypatch.setattr(
+        "main._resolve_parent_dependencies",
+        fake_resolve_parent_dependencies,
+    )
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        fake_scan_dependencies,
+    )
+
+    pom = """<?xml version="1.0"?>
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>com.example</groupId>
+        <artifactId>child-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>6.4.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                pom.encode(),
+                "application/xml",
+            )
+        },
+    )
+
+    assert response.status_code == 200

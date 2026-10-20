@@ -29,7 +29,8 @@ def _is_stable_version(value):
         value
     )
 
-def _parse_pom_dependencies(pom_content):
+def _parse_pom_dependencies(pom_content, inherited_versions=None):
+    inherited_versions = inherited_versions or {}
     try:
         root = ET.fromstring(pom_content)
     except ET.ParseError:
@@ -177,13 +178,20 @@ def _parse_pom_dependencies(pom_content):
         if scope in {"test", "provided", "system"}:
             continue
 
-        # Prefer an explicit version; otherwise use dependencyManagement.
+                # Prefer an explicit version, then local dependencyManagement,
+        # then inherited dependencyManagement.
         if version:
             version = resolve_properties(version)
+
         else:
             version = managed_versions.get(
                 (group_id, artifact_id)
             )
+
+            if not version:
+                version = inherited_versions.get(
+                    f"{group_id}:{artifact_id}"
+                )
 
         # Do not submit dependencies with unknown versions to the scanner.
         if not version:

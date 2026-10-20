@@ -428,3 +428,136 @@ async def test_parent_pom_provides_managed_dependency_version(monkeypatch):
     assert dependencies == {
         "org.springframework:spring-core": "6.2.0"
     }
+
+@pytest.mark.asyncio
+async def test_grandparent_pom_provides_managed_dependency_version(
+    monkeypatch,
+):
+    from services import maven_service
+
+    child_pom = """
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+
+        <parent>
+            <groupId>com.example</groupId>
+            <artifactId>parent-project</artifactId>
+            <version>2.0.0</version>
+        </parent>
+
+        <artifactId>child-project</artifactId>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    parent_pom = """
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+
+        <parent>
+            <groupId>com.example</groupId>
+            <artifactId>grandparent-project</artifactId>
+            <version>1.0.0</version>
+        </parent>
+
+        <groupId>com.example</groupId>
+        <artifactId>parent-project</artifactId>
+        <version>2.0.0</version>
+    </project>
+    """
+
+    grandparent_pom = """
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+
+        <groupId>com.example</groupId>
+        <artifactId>grandparent-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>6.2.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+    </project>
+    """
+
+    pom_map = {
+        (
+            "com.example",
+            "parent-project",
+            "2.0.0",
+        ): parent_pom,
+        (
+            "com.example",
+            "grandparent-project",
+            "1.0.0",
+        ): grandparent_pom,
+    }
+
+    async def fake_fetch_parent_pom(
+        group_id,
+        artifact_id,
+        version,
+    ):
+        return pom_map.get(
+            (group_id, artifact_id, version)
+        )
+
+    monkeypatch.setattr(
+        maven_service,
+        "_fetch_parent_pom",
+        fake_fetch_parent_pom,
+    )
+
+    result = await maven_service._resolve_parent_dependencies(
+        child_pom
+    )
+
+    assert result[
+        "org.springframework:spring-core"
+    ] == "6.2.0"
+
+def test_explicit_dependency_version_overrides_managed_version():
+    from services.maven_service import _parse_pom_dependencies
+
+    pom = """
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>com.example</groupId>
+        <artifactId>child-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-core</artifactId>
+                    <version>6.2.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+                <version>6.3.0</version>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    result = _parse_pom_dependencies(pom)
+
+    assert result["org.springframework:spring-core"] == "6.3.0"
