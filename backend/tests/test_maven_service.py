@@ -473,44 +473,6 @@ async def test_fetch_parent_pom_returns_none_on_connection_error(
     assert result is None
 
 @pytest.mark.asyncio
-async def test_fetch_parent_pom_returns_none_on_connection_error(
-    monkeypatch,
-):
-    import httpx
-    from services import maven_service
-
-    class FakeClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            pass
-
-        async def get(self, url):
-            request = httpx.Request("GET", url)
-            raise httpx.ConnectError(
-                "Connection failed",
-                request=request,
-            )
-
-    monkeypatch.setattr(
-        maven_service.httpx,
-        "AsyncClient",
-        FakeClient,
-    )
-
-    result = await maven_service._fetch_parent_pom(
-        "com.example",
-        "parent-project",
-        "1.0.0",
-    )
-
-    assert result is None
-
-@pytest.mark.asyncio
 async def test_parent_pom_provides_managed_dependency_version(monkeypatch):
     from services.maven_service import _resolve_parent_dependencies
 
