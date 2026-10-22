@@ -1025,3 +1025,117 @@ def test_explicit_dependency_version_overrides_managed_versions(
     )
 
     assert response.status_code == 200
+
+def test_upload_pom_reports_unresolved_dependencies(monkeypatch):
+    scanned = {}
+
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        scanned["dependencies"] = dependencies
+        scanned["ecosystem"] = ecosystem
+        return []
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies,
+    )
+
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>com.example</groupId>
+        <artifactId>test-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>resolved-library</artifactId>
+                <version>1.2.3</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>unresolved-library</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                pom,
+                "application/xml",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    assert scanned["ecosystem"] == "maven"
+
+    assert scanned["dependencies"] == {
+        "org.example:resolved-library": "1.2.3"
+    }
+
+    data = response.json()
+
+    assert "unresolved_dependencies" in data
+
+    assert data["unresolved_dependencies"] == [
+        {
+            "name": "org.example:unresolved-library",
+            "reason": "Version could not be resolved",
+        }
+    ]
+
+def test_upload_pom_with_only_unresolved_dependencies(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        assert ecosystem == "maven"
+        assert dependencies == {}
+        return []
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies,
+    )
+
+    pom = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>com.example</groupId>
+        <artifactId>test-project</artifactId>
+        <version>1.0.0</version>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>unknown-library</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                pom,
+                "application/xml",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["project"]["ecosystem"] == "maven"
+    assert data["unresolved_dependencies"] == [
+        {
+            "name": "org.example:unknown-library",
+            "reason": "Version could not be resolved",
+        }
+    ]

@@ -536,6 +536,7 @@ async def upload_package(
     ecosystem = None
     project_name = "Unnamed Project"
     all_dependencies = {}
+    unresolved_dependencies = []
 
     if filename.endswith(".json"):
         ecosystem = "npm"
@@ -859,17 +860,21 @@ async def upload_package(
                         (group_id, artifact_id)
                     )
 
-                if not version:
-                    continue
-
                 package_name = f"{group_id}:{artifact_id}"
+
+                if not version:
+                    unresolved_dependencies.append({
+                        "name": package_name,
+                        "reason": "Version could not be resolved"
+                    })
+                    continue
 
                 all_dependencies[package_name] = {
                     "version": version,
                     "type": "production"
                 }
 
-    if not all_dependencies:
+    if not all_dependencies and not unresolved_dependencies:
         raise HTTPException(
             status_code=400,
             detail="No supported dependencies found in the uploaded file"
@@ -953,7 +958,8 @@ async def upload_package(
             "high": high,
             "moderate": moderate,
             "low": low
-        }
+        },
+        "unresolved_dependencies": unresolved_dependencies
     }
 
     if detail:
