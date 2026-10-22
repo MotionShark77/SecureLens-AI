@@ -109,15 +109,24 @@ async def get_downloads(package_name):
         f"point/last-month/{encoded_name}"
     )
 
-    async with httpx.AsyncClient(
-        trust_env=False,
-        timeout=10.0
-    ) as client:
-        response = await client.get(url)
+    try:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            timeout=10.0
+        ) as client:
+            response = await client.get(url)
 
-    if response.status_code != 200:
-        return 0
+        if response.status_code != 200:
+            return None
 
-    data = response.json()
+        data = response.json()
+        downloads = data.get("downloads")
 
-    return data.get("downloads", 0)
+        if isinstance(downloads, int) and not isinstance(downloads, bool):
+            return max(0, downloads)
+
+        return None
+
+    except (httpx.HTTPError, ValueError):
+        return None
+

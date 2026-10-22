@@ -1,7 +1,9 @@
 import pytest
+import httpx
 
 from services.pypi_service import (
-    get_package_version
+    get_package_version,
+    get_downloads
 )
 
 
@@ -219,3 +221,141 @@ async def test_get_package_version_handles_missing_release_timestamp(
 
     assert version == "2.32.0"
     assert package["time"] == {}
+
+@pytest.mark.asyncio
+async def test_get_downloads_success(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return {"data": {"last_month": 12345}}
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            assert "requests" in url
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.pypi_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("requests")
+
+    assert result == 12345
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_http_error(monkeypatch):
+    class MockResponse:
+        status_code = 503
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.pypi_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    assert await get_downloads("requests") is None
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_network_error(monkeypatch):
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            raise httpx.TimeoutException("Request timed out")
+
+    monkeypatch.setattr(
+        "services.pypi_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    assert await get_downloads("requests") is None
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_invalid_json(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            raise ValueError("Invalid JSON")
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.pypi_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    assert await get_downloads("requests") is None
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_invalid_response_structure(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return {"data": "invalid"}
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.pypi_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    assert await get_downloads("requests") is None

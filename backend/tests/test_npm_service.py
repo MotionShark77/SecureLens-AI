@@ -1,5 +1,10 @@
 import pytest
-from services.npm_service import (resolve_npm_version,get_package_version)
+from services.npm_service import (
+    resolve_npm_version,
+    get_package_version,
+    get_downloads
+)
+import httpx
 
 def test_exact_version():
     package = {
@@ -211,3 +216,149 @@ async def test_get_package_version_not_found(monkeypatch):
 
     assert package is None
     assert resolved_version is None
+
+@pytest.mark.asyncio
+async def test_get_downloads_success(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return {"downloads": 12345}
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            assert "lodash" in url
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.npm_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("lodash")
+
+    assert result == 12345
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_http_error(monkeypatch):
+    class MockResponse:
+        status_code = 503
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.npm_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("lodash")
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_network_error(monkeypatch):
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            raise httpx.TimeoutException("Request timed out")
+
+    monkeypatch.setattr(
+        "services.npm_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("lodash")
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_invalid_json(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            raise ValueError("Invalid JSON")
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.npm_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("lodash")
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_downloads_invalid_count(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return {"downloads": "unknown"}
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.npm_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("lodash")
+
+    assert result is None

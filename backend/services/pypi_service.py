@@ -136,29 +136,38 @@ async def get_package_version(
 
     return normalized_package, resolved_version
 
-
 async def get_downloads(package_name):
-
     url = (
         f"https://pypistats.org/api/packages/"
         f"{package_name}/recent"
     )
 
-    async with httpx.AsyncClient(
-        trust_env=False,
-        timeout=10.0
-    ) as client:
-        response = await client.get(url)
+    try:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            timeout=10.0
+        ) as client:
+            response = await client.get(url)
 
-    if response.status_code != 200:
-        return 0
+        if response.status_code != 200:
+            return None
 
-    data = response.json()
+        data = response.json()
 
-    return data.get(
-        "data",
-        {}
-    ).get(
-        "last_month",
-        0
-    )
+        if not isinstance(data, dict):
+            return None
+
+        downloads_data = data.get("data")
+
+        if not isinstance(downloads_data, dict):
+            return None
+
+        downloads = downloads_data.get("last_month")
+
+        if isinstance(downloads, int) and not isinstance(downloads, bool):
+            return max(0, downloads)
+
+        return None
+
+    except (httpx.HTTPError, ValueError):
+        return None
