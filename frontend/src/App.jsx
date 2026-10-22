@@ -67,13 +67,12 @@ function App() {
       <h3>Scan Your Project</h3>
 
       <p>
-        Upload your Node.js project configuration file to check
-        its dependencies for known vulnerabilities.
+        Upload your project configuration file to scan dependencies for known vulnerabilities.
+        Supported formats: `package.json`, `requirements.txt`, and `pom.xml`.
       </p>
 
       <input
         type="file"
-        accept=".json"
         onChange={handleFileChange}
       />
 

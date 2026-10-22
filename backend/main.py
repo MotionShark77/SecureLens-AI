@@ -928,7 +928,10 @@ async def upload_package(
         for package in results
     )
 
-    total = critical + high + moderate + low
+    total = sum(
+        package.get("total_vulnerabilities", 0)
+        for package in results
+    )
 
     if critical:
         risk = "critical"

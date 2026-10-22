@@ -1139,3 +1139,45 @@ def test_upload_pom_with_only_unresolved_dependencies(monkeypatch):
             "reason": "Version could not be resolved",
         }
     ]
+
+def test_upload_project_total_includes_unknown_severity(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        return [
+            {
+                "name": "requests",
+                "version": "2.32.0",
+                "risk": "moderate",
+                "trust_score": 75,
+                "total_vulnerabilities": 4,
+                "critical": 0,
+                "high": 0,
+                "moderate": 2,
+                "low": 0,
+                "unknown": 2,
+                "remediation": [],
+            }
+        ]
+
+    monkeypatch.setattr(
+        "main.scan_dependencies",
+        mock_scan_dependencies,
+    )
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "requirements.txt",
+                "requests==2.32.0\n",
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["project"]["total_vulnerabilities"] == 4
+    assert data["severity"]["moderate"] == 2
+    assert data["dependencies"][0]["total_vulnerabilities"] == 4
