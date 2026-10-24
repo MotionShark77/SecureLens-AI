@@ -316,3 +316,78 @@ async def test_close_database_connection_resets_state(monkeypatch):
     assert database_service._collection is None
     assert database_service._client_loop is None
     assert database_service._indexes_initialized is False
+
+@pytest.mark.asyncio
+async def test_database_recovers_after_temporary_failure(monkeypatch):
+    calls = {"attempts": 0}
+
+    class MockAdmin:
+        async def command(self, command):
+            calls["attempts"] += 1
+
+            if calls["attempts"] == 1:
+                raise database_service.PyMongoError(
+                    "Temporary database failure"
+                )
+
+    class MockCollection:
+        async def create_index(self, keys, **kwargs):
+            pass
+
+        async def find_one(self, query):
+            return {
+                "vulnerabilities": [{"id": "TEST-RECOVERED"}],
+                "expires_at": datetime.now(timezone.utc)
+                + timedelta(hours=1)
+            }
+
+    collection = MockCollection()
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            self.admin = MockAdmin()
+
+        def __getitem__(self, database_name):
+            return MockDatabase()
+
+        async def close(self):
+            pass
+
+    class MockDatabase:
+        def __getitem__(self, collection_name):
+            return collection
+
+    def mock_client(*args, **kwargs):
+        return MockClient(*args, **kwargs)
+
+    monkeypatch.setattr(
+        database_service,
+        "AsyncMongoClient",
+        mock_client
+    )
+    monkeypatch.setattr(database_service, "_client", None)
+    monkeypatch.setattr(database_service, "_collection", None)
+    monkeypatch.setattr(database_service, "_client_loop", None)
+    monkeypatch.setattr(
+        database_service,
+        "_indexes_initialized",
+        False
+    )
+
+    first = await database_service.get_cached_vulnerabilities(
+        "example-package",
+        "1.0.0",
+        "npm"
+    )
+
+    assert first is None
+
+    second = await database_service.get_cached_vulnerabilities(
+        "example-package",
+        "1.0.0",
+        "npm"
+    )
+
+    assert second == [{"id": "TEST-RECOVERED"}]
+    assert calls["attempts"] == 2
+    assert database_service._indexes_initialized is True
