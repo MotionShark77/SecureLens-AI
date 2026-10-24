@@ -659,3 +659,74 @@ async def test_scan_uses_correct_osv_ecosystem(
     )
 
     assert captured["ecosystem"] == expected
+
+@pytest.mark.asyncio
+async def test_scan_dependencies_handles_download_failure(monkeypatch):
+    async def mock_get_package_version(
+        ecosystem,
+        package_name,
+        version_spec
+    ):
+        return {
+            "name": package_name,
+            "version": "1.0.0",
+            "repository": {
+                "type": "git",
+                "url": "https://github.com/test/test"
+            },
+            "maintainers": [
+                {"name": "test"}
+            ],
+            "time": {
+                "modified": "2026-01-01T00:00:00.000Z"
+            },
+            "dependencies": {}
+        }, "1.0.0"
+
+    async def mock_get_vulnerabilities(
+        package_name,
+        version,
+        ecosystem="npm"
+    ):
+        return []
+
+    async def mock_get_downloads(ecosystem, package_name):
+        if package_name == "broken-download-package":
+            raise Exception("Download service failed")
+
+        return 1000000
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads_for_ecosystem",
+        mock_get_downloads
+    )
+
+    result = await scan_dependencies({
+        "lodash": "1.0.0",
+        "broken-download-package": "1.0.0"
+    })
+
+    assert len(result) == 2
+
+    successful_dependency = result[0]
+    affected_dependency = result[1]
+
+    assert successful_dependency["name"] == "lodash"
+    assert successful_dependency["popularity_score"] is not None
+
+    assert affected_dependency["name"] == "broken-download-package"
+    assert affected_dependency["risk"] == "safe"
+    assert affected_dependency["downloads"] is None
+    assert affected_dependency["popularity_score"] is None
+    assert "error" not in affected_dependency
+

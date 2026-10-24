@@ -121,10 +121,13 @@ async def scan_dependencies(dependencies,ecosystem="npm"):
 
         maintenance_score = calculate_maintenance_score(package)
 
-        downloads = await get_downloads_for_ecosystem(
-            ecosystem,
-            package_name
-        )
+        try:
+            downloads = await get_downloads_for_ecosystem(
+                ecosystem,
+                package_name
+            )
+        except Exception:
+            downloads = None
 
         popularity_score = calculate_popularity_score(
             downloads
