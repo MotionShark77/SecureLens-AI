@@ -96,6 +96,14 @@ async def get_cached_vulnerabilities(
             "expires_at": {"$gt": now}
         })
 
+        logger.info(
+            "MongoDB cache lookup: package=%s version=%s ecosystem=%s found=%s",
+            package_name,
+            version,
+            ecosystem,
+            document is not None
+        )
+
         if document is None:
             return None
 
