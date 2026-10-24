@@ -730,3 +730,326 @@ async def test_scan_dependencies_handles_download_failure(monkeypatch):
     assert affected_dependency["popularity_score"] is None
     assert "error" not in affected_dependency
 
+
+
+@pytest.mark.asyncio
+async def test_transitive_analysis_detects_vulnerable_dependency(monkeypatch):
+    from services.dependency_service import scan_dependencies_with_graph
+
+    graph = {
+        "roots": ["npm:direct-package@1.0.0"],
+        "nodes": {
+            "npm:direct-package@1.0.0": {
+                "name": "direct-package",
+                "version": "1.0.0",
+                "ecosystem": "npm",
+                "dependencies": ["transitive-package"]
+            },
+            "npm:transitive-package@2.0.0": {
+                "name": "transitive-package",
+                "version": "2.0.0",
+                "ecosystem": "npm",
+                "dependencies": []
+            }
+        },
+        "unresolved": [],
+        "metrics": {}
+    }
+
+    async def mock_build(self, dependencies, ecosystem="npm"):
+        return graph
+
+    async def mock_get_package_version(ecosystem, package_name, version_spec):
+        return {
+            "name": package_name,
+            "repository": "https://example.com/repo",
+            "maintainers": [{"name": "test"}],
+            "dependencies": {}
+        }, "1.0.0" if package_name == "direct-package" else "2.0.0"
+
+    async def mock_vulnerabilities(package_name, version, ecosystem="npm"):
+        if package_name == "transitive-package":
+            return [{
+                "id": "TRANSITIVE-CRITICAL-001",
+                "severity": "critical",
+                "summary": "Critical transitive vulnerability"
+            }]
+        return []
+
+    async def mock_downloads(ecosystem, package_name):
+        return 1000
+
+    monkeypatch.setattr(
+        "services.dependency_service.DependencyGraphResolver.build",
+        mock_build
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads_for_ecosystem",
+        mock_downloads
+    )
+
+    result = await scan_dependencies_with_graph({
+        "direct-package": "1.0.0"
+    })
+
+    transitive = result["transitive_analysis"]
+    assert transitive["scanned_dependencies"] == 1
+    assert transitive["total_vulnerabilities"] == 1
+    assert transitive["severity"]["critical"] == 1
+    assert transitive["dependencies"][0]["name"] == "transitive-package"
+    assert transitive["dependencies"][0]["risk"] == "critical"
+
+
+@pytest.mark.asyncio
+async def test_transitive_analysis_deduplicates_package_versions(monkeypatch):
+    from services.dependency_service import scan_dependencies_with_graph
+
+    graph = {
+        "roots": ["npm:direct-package@1.0.0"],
+        "nodes": {
+            "npm:direct-package@1.0.0": {
+                "name": "direct-package",
+                "version": "1.0.0",
+                "ecosystem": "npm",
+                "dependencies": ["shared-package"]
+            },
+            "npm:shared-package@2.0.0": {
+                "name": "shared-package",
+                "version": "2.0.0",
+                "ecosystem": "npm",
+                "dependencies": []
+            },
+            "npm:shared-package-alias@2.0.0": {
+                "name": "shared-package",
+                "version": "2.0.0",
+                "ecosystem": "npm",
+                "dependencies": []
+            }
+        },
+        "unresolved": [],
+        "metrics": {}
+    }
+    vulnerability_calls = []
+
+    async def mock_build(self, dependencies, ecosystem="npm"):
+        return graph
+
+    async def mock_get_package_version(ecosystem, package_name, version_spec):
+        return {
+            "name": package_name,
+            "repository": "https://example.com/repo",
+            "maintainers": [{"name": "test"}],
+            "dependencies": {}
+        }, "1.0.0" if package_name == "direct-package" else "2.0.0"
+
+    async def mock_vulnerabilities(package_name, version, ecosystem="npm"):
+        vulnerability_calls.append((package_name, version, ecosystem))
+        return []
+
+    async def mock_downloads(ecosystem, package_name):
+        return 1000
+
+    monkeypatch.setattr(
+        "services.dependency_service.DependencyGraphResolver.build",
+        mock_build
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads_for_ecosystem",
+        mock_downloads
+    )
+
+    result = await scan_dependencies_with_graph({
+        "direct-package": "1.0.0"
+    })
+
+    shared_calls = [
+        call for call in vulnerability_calls
+        if call[0] == "shared-package"
+    ]
+    assert len(shared_calls) == 1
+    assert result["transitive_analysis"]["scanned_dependencies"] == 1
+
+
+@pytest.mark.asyncio
+async def test_transitive_severity_is_separate_from_direct_results(monkeypatch):
+    from services.dependency_service import scan_dependencies_with_graph
+
+    graph = {
+        "roots": ["npm:direct-package@1.0.0"],
+        "nodes": {
+            "npm:direct-package@1.0.0": {
+                "name": "direct-package",
+                "version": "1.0.0",
+                "ecosystem": "npm",
+                "dependencies": ["transitive-package"]
+            },
+            "npm:transitive-package@2.0.0": {
+                "name": "transitive-package",
+                "version": "2.0.0",
+                "ecosystem": "npm",
+                "dependencies": []
+            }
+        },
+        "unresolved": [],
+        "metrics": {}
+    }
+
+    async def mock_build(self, dependencies, ecosystem="npm"):
+        return graph
+
+    async def mock_get_package_version(ecosystem, package_name, version_spec):
+        return {
+            "name": package_name,
+            "repository": "https://example.com/repo",
+            "maintainers": [{"name": "test"}],
+            "dependencies": {}
+        }, "1.0.0" if package_name == "direct-package" else "2.0.0"
+
+    async def mock_vulnerabilities(package_name, version, ecosystem="npm"):
+        if package_name == "direct-package":
+            return [{
+                "id": "DIRECT-HIGH-001",
+                "severity": "high",
+                "summary": "Direct vulnerability"
+            }]
+        return [{
+            "id": "TRANSITIVE-CRITICAL-001",
+            "severity": "critical",
+            "summary": "Transitive vulnerability"
+        }]
+
+    async def mock_downloads(ecosystem, package_name):
+        return 1000
+
+    monkeypatch.setattr(
+        "services.dependency_service.DependencyGraphResolver.build",
+        mock_build
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads_for_ecosystem",
+        mock_downloads
+    )
+
+    result = await scan_dependencies_with_graph({
+        "direct-package": "1.0.0"
+    })
+
+    assert result["dependencies"][0]["high"] == 1
+    assert result["dependencies"][0]["critical"] == 0
+    assert result["transitive_analysis"]["severity"]["critical"] == 1
+    assert result["transitive_analysis"]["severity"]["high"] == 0
+
+
+@pytest.mark.asyncio
+async def test_real_resolver_feeds_transitive_nodes_into_vulnerability_scan(
+    monkeypatch
+):
+    from services.dependency_service import scan_dependencies_with_graph
+
+    metadata = {
+        "app-a": {
+            "version": "1.0.0",
+            "dependencies": {"app-b": "2.0.0"},
+            "repository": "https://example.com/app-a",
+            "maintainers": [{"name": "test"}],
+            "time": {}
+        },
+        "app-b": {
+            "version": "2.0.0",
+            "dependencies": {"app-c": "3.0.0"},
+            "repository": "https://example.com/app-b",
+            "maintainers": [{"name": "test"}],
+            "time": {}
+        },
+        "app-c": {
+            "version": "3.0.0",
+            "dependencies": {},
+            "repository": "https://example.com/app-c",
+            "maintainers": [{"name": "test"}],
+            "time": {}
+        }
+    }
+    osv_calls = []
+
+    async def mock_get_package_version(ecosystem, package_name, version_spec):
+        package = metadata.get(package_name)
+        if package is None:
+            return None, None
+        return package, package["version"]
+
+    async def mock_get_vulnerabilities(package_name, version, ecosystem="npm"):
+        osv_calls.append((package_name, version, ecosystem))
+        if package_name == "app-c" and version == "3.0.0":
+            return [{
+                "id": "APP-C-CRITICAL-001",
+                "summary": "Critical vulnerability in transitive dependency",
+                "severity": "critical"
+            }]
+        return []
+
+    async def mock_downloads(ecosystem, package_name):
+        return 1000
+
+    monkeypatch.setattr(
+        "services.dependency_graph_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_package_version_for_ecosystem",
+        mock_get_package_version
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_vulnerabilities",
+        mock_get_vulnerabilities
+    )
+    monkeypatch.setattr(
+        "services.dependency_service.get_downloads_for_ecosystem",
+        mock_downloads
+    )
+
+    result = await scan_dependencies_with_graph({"app-a": "1.0.0"})
+
+    graph = result["dependency_graph"]
+    assert len(graph["nodes"]) == 3
+    assert graph["unresolved"] == []
+
+    transitive = result["transitive_analysis"]
+    assert transitive["scanned_dependencies"] == 2
+    assert transitive["total_vulnerabilities"] == 1
+    assert transitive["severity"]["critical"] == 1
+
+    transitive_names = {
+        dependency["name"]
+        for dependency in transitive["dependencies"]
+    }
+    assert transitive_names == {"app-b", "app-c"}
+    assert ("app-c", "3.0.0", "npm") in osv_calls
+
+    # The direct result remains separate from transitive findings.
+    assert len(result["dependencies"]) == 1
+    assert result["dependencies"][0]["name"] == "app-a"
+    assert result["dependencies"][0]["critical"] == 0

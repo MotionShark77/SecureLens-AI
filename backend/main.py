@@ -6,7 +6,10 @@ import xml.etree.ElementTree as ET
 from services.npm_service import get_package,get_package_version
 from services.security_service import analyze_package
 from services.vulnerability_service import get_vulnerabilities
-from services.dependency_service import scan_dependencies
+from services.dependency_service import (
+    scan_dependencies,
+    scan_dependencies_with_graph
+)
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
 from services.ecosystem_service import (get_package_for_ecosystem,get_package_version_for_ecosystem)
@@ -15,6 +18,7 @@ from services.pypi_service import (
     get_package_version as get_pypi_package_version
 )
 from services.maven_service import _resolve_parent_dependencies
+from services.dependency_graph_service import DependencyGraphResolver
 
 MAX_UPLOAD_SIZE = 2 * 1024 * 1024
 
@@ -885,10 +889,165 @@ async def upload_package(
         for name, info in all_dependencies.items()
     }
 
+    # Preserve the existing scanner call so current integrations and tests
+    # that mock scan_dependencies continue to work.
     results = await scan_dependencies(
         dependency_versions,
         ecosystem=ecosystem
     )
+
+    graph_resolver = DependencyGraphResolver(
+        max_depth=5,
+        max_nodes=200
+    )
+
+    try:
+        dependency_graph = await graph_resolver.build(
+            dependency_versions,
+            ecosystem=ecosystem
+        )
+    except Exception:
+        dependency_graph = {
+            "roots": [],
+            "nodes": {},
+            "unresolved": [],
+            "metrics": {}
+        }
+
+    # Identify direct package/version pairs already scanned above.
+    scanned_direct = {
+        (
+            ecosystem,
+            str(result.get("name", "")).strip().lower(),
+            str(
+                result.get("resolved_version")
+                or result.get("version")
+                or ""
+            ).strip()
+        )
+        for result in results
+    }
+
+    transitive_dependencies = []
+    transitive_counts = {
+        "critical": 0,
+        "high": 0,
+        "moderate": 0,
+        "low": 0,
+        "unknown": 0
+    }
+    seen_nodes = set(scanned_direct)
+    osv_ecosystem = {
+        "npm": "npm",
+        "pypi": "PyPI",
+        "maven": "Maven"
+    }.get(ecosystem)
+
+    if osv_ecosystem:
+        for node_id, node in dependency_graph.get("nodes", {}).items():
+            package_name = node.get("name")
+            package_version = node.get("version")
+            node_ecosystem = str(
+                node.get("ecosystem", ecosystem)
+            ).lower()
+
+            if not package_name or not package_version:
+                continue
+
+            scan_key = (
+                node_ecosystem,
+                str(package_name).strip().lower(),
+                str(package_version)
+            )
+
+            # Do not scan direct dependencies again, or scan a shared
+            # transitive package/version more than once.
+            if scan_key in seen_nodes:
+                continue
+            seen_nodes.add(scan_key)
+
+            node_osv_ecosystem = {
+                "npm": "npm",
+                "pypi": "PyPI",
+                "maven": "Maven"
+            }.get(node_ecosystem)
+
+            if not node_osv_ecosystem:
+                continue
+
+            try:
+                vulnerabilities = await get_vulnerabilities(
+                    package_name,
+                    package_version,
+                    ecosystem=node_osv_ecosystem
+                )
+            except Exception:
+                transitive_dependencies.append({
+                    "name": package_name,
+                    "version": package_version,
+                    "ecosystem": node_ecosystem,
+                    "node_id": node_id,
+                    "risk": "unknown",
+                    "total_vulnerabilities": 0,
+                    "critical": 0,
+                    "high": 0,
+                    "moderate": 0,
+                    "low": 0,
+                    "unknown": 0,
+                    "vulnerabilities": [],
+                    "error": "Unable to retrieve vulnerability information."
+                })
+                continue
+
+            counts = {
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "unknown": 0
+            }
+
+            for vulnerability in vulnerabilities:
+                severity = str(
+                    vulnerability.get("severity", "")
+                ).lower()
+                if severity == "critical":
+                    counts["critical"] += 1
+                elif severity == "high":
+                    counts["high"] += 1
+                elif severity in ("moderate", "medium"):
+                    counts["moderate"] += 1
+                elif severity == "low":
+                    counts["low"] += 1
+                else:
+                    counts["unknown"] += 1
+
+            if counts["critical"]:
+                node_risk = "critical"
+            elif counts["high"]:
+                node_risk = "high"
+            elif counts["moderate"]:
+                node_risk = "moderate"
+            elif counts["low"]:
+                node_risk = "low"
+            elif counts["unknown"]:
+                node_risk = "unknown"
+            else:
+                node_risk = "safe"
+
+            transitive_dependencies.append({
+                "name": package_name,
+                "version": package_version,
+                "ecosystem": node_ecosystem,
+                "node_id": node_id,
+                "risk": node_risk,
+                "total_vulnerabilities": len(vulnerabilities),
+                **counts,
+                "vulnerabilities": vulnerabilities
+            })
+
+            for severity, count in counts.items():
+                transitive_counts[severity] += count
 
     for result in results:
         result["type"] = all_dependencies[
@@ -911,39 +1070,51 @@ async def upload_package(
             "remediation_available"
         ]
 
-    critical = sum(
-        package.get("critical", 0)
-        for package in results
-    )
-    high = sum(
-        package.get("high", 0)
-        for package in results
-    )
-    moderate = sum(
-        package.get("moderate", 0)
-        for package in results
-    )
-    low = sum(
-        package.get("low", 0)
-        for package in results
-    )
+    # Keep direct and transitive counts separate, then combine them for
+    # the overall project security risk. Transitive nodes are deduplicated
+    # by ecosystem, package name, and version before this point.
+    direct_severity = {
+        "critical": sum(package.get("critical", 0) for package in results),
+        "high": sum(package.get("high", 0) for package in results),
+        "moderate": sum(package.get("moderate", 0) for package in results),
+        "low": sum(package.get("low", 0) for package in results),
+        "unknown": sum(package.get("unknown", 0) for package in results)
+    }
 
-    total = sum(
+    direct_total = sum(
         package.get("total_vulnerabilities", 0)
         for package in results
     )
 
-    if critical:
+    transitive_total = sum(
+        item.get("total_vulnerabilities", 0)
+        for item in transitive_dependencies
+    )
+
+    project_severity = {
+        severity: direct_severity[severity] + transitive_counts[severity]
+        for severity in ("critical", "high", "moderate", "low", "unknown")
+    }
+
+    total = direct_total + transitive_total
+
+    if project_severity["critical"]:
         risk = "critical"
-    elif high:
+    elif project_severity["high"]:
         risk = "high"
-    elif moderate:
+    elif project_severity["moderate"]:
         risk = "moderate"
-    elif low:
+    elif project_severity["low"]:
         risk = "low"
+    elif project_severity["unknown"]:
+        risk = "unknown"
     else:
         risk = "safe"
 
+    # The existing project score averages direct dependency trust scores.
+    # Transitive findings affect the overall risk and vulnerability totals;
+    # do not fabricate trust scores for transitive packages without the
+    # same metadata-based scoring evidence.
     project_score = calculate_project_score(results)
 
     response = {
@@ -952,17 +1123,25 @@ async def upload_package(
             "ecosystem": ecosystem,
             "total_dependencies": len(results),
             "total_vulnerabilities": total,
+            "direct_vulnerabilities": direct_total,
+            "transitive_vulnerabilities": transitive_total,
             "risk": risk,
             "trust_score": project_score["trust_score"],
             "confidence": project_score["confidence"]
         },
-        "severity": {
-            "critical": critical,
-            "high": high,
-            "moderate": moderate,
-            "low": low
-        },
-        "unresolved_dependencies": unresolved_dependencies
+        "severity": project_severity,
+        "direct_severity": direct_severity,
+        "dependency_graph": dependency_graph,
+        "unresolved_dependencies": unresolved_dependencies,
+        "transitive_analysis": {
+            "scanned_dependencies": len(transitive_dependencies),
+            "total_vulnerabilities": sum(
+                item.get("total_vulnerabilities", 0)
+                for item in transitive_dependencies
+            ),
+            "severity": transitive_counts,
+            "dependencies": transitive_dependencies
+        }
     }
 
     if detail:

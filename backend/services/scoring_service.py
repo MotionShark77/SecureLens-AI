@@ -125,9 +125,9 @@ def calculate_trust_score(
         )
 
     available_components = [
-        (vulnerability_score, 0.50),
+        (vulnerability_score, 0.40),
         (maintenance_score, 0.25),
-        (popularity_score, 0.10),
+        (popularity_score, 0.20),
         (dependency_health_score, 0.15)
     ]
 
