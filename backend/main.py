@@ -8,7 +8,12 @@ from services.security_service import analyze_package
 from services.vulnerability_service import get_vulnerabilities
 from services.dependency_service import (
     scan_dependencies,
-    scan_dependencies_with_graph
+    scan_dependencies_with_graph,
+    scan_dependencies_with_existing_graph
+)
+from services.scoring_service import (
+    calculate_dependency_health_score,
+    calculate_trust_score
 )
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
@@ -909,10 +914,6 @@ async def upload_package(
 
     # Preserve the existing scanner call so current integrations and tests
     # that mock scan_dependencies continue to work.
-    results = await scan_dependencies(
-        dependency_versions,
-        ecosystem=ecosystem
-    )
 
     graph_resolver = DependencyGraphResolver(
         max_depth=5,
@@ -931,6 +932,11 @@ async def upload_package(
             "unresolved": [],
             "metrics": {}
         }
+
+    results = await scan_dependencies(
+        dependency_versions,
+        ecosystem=ecosystem
+    )
 
     # Identify direct package/version pairs already scanned above.
     scanned_direct = {

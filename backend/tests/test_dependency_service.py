@@ -1,6 +1,6 @@
 import pytest
 from services.npm_service import resolve_npm_version
-from services.dependency_service import scan_dependencies
+from services.dependency_service import scan_dependencies, scan_dependencies_with_existing_graph
 
 def test_exact_version():
     package = {
@@ -1053,3 +1053,71 @@ async def test_real_resolver_feeds_transitive_nodes_into_vulnerability_scan(
     assert len(result["dependencies"]) == 1
     assert result["dependencies"][0]["name"] == "app-a"
     assert result["dependencies"][0]["critical"] == 0
+
+@pytest.mark.asyncio
+async def test_existing_graph_affects_dependency_health_score(monkeypatch):
+    import services.dependency_service as service
+
+    async def mock_get_package(ecosystem, name, version):
+        return {
+            "repository": "https://github.com/example/demo",
+            "maintainers": [{"name": "demo"}],
+            "dependencies": {}
+        }, "1.0.0"
+
+    async def mock_get_vulnerabilities(name, version, ecosystem="npm"):
+        return []
+
+    async def mock_get_downloads(ecosystem, name):
+        return 1000
+
+    monkeypatch.setattr(service, "get_package_version_for_ecosystem", mock_get_package)
+    monkeypatch.setattr(service, "get_vulnerabilities", mock_get_vulnerabilities)
+    monkeypatch.setattr(service, "get_downloads_for_ecosystem", mock_get_downloads)
+    monkeypatch.setattr(service, "analyze_scripts", lambda package: [])
+    monkeypatch.setattr(service, "calculate_script_security_score", lambda scripts: 100)
+
+    dependencies = {"demo": "1.0.0"}
+
+    graph_without_cycle = {
+        "nodes": {
+            "demo@1.0.0": {"name": "demo", "version": "1.0.0"}
+        },
+        "metrics": {
+            "demo@1.0.0": {
+                "bfs": ["demo@1.0.0"],
+                "depth": 1,
+                "width": 1,
+                "has_cycle": False
+            }
+        },
+        "unresolved": []
+    }
+
+    graph_with_cycle = {
+        "nodes": {
+            "demo@1.0.0": {"name": "demo", "version": "1.0.0"}
+        },
+        "metrics": {
+            "demo@1.0.0": {
+                "bfs": ["demo@1.0.0"],
+                "depth": 1,
+                "width": 1,
+                "has_cycle": True
+            }
+        },
+        "unresolved": []
+    }
+
+    normal_result = await scan_dependencies_with_existing_graph(
+        dependencies,
+        graph_without_cycle
+    )
+
+    cycle_result = await scan_dependencies_with_existing_graph(
+        dependencies,
+        graph_with_cycle
+    )
+
+    assert normal_result[0]["dependency_health_score"] > cycle_result[0]["dependency_health_score"]
+    assert normal_result[0]["trust_score"] > cycle_result[0]["trust_score"]

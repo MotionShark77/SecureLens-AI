@@ -63,9 +63,18 @@ def _get_risk(counts):
     return "safe"
 
 
-async def _scan_direct_dependencies(dependencies, ecosystem="npm"):
+async def _scan_direct_dependencies(
+    dependencies,
+    ecosystem="npm",
+    graph_metrics_by_root=None,
+    graph_nodes=None,
+    graph_unresolved=None
+):
     results = []
     osv_ecosystem = _get_osv_ecosystem(ecosystem)
+    graph_metrics_by_root = graph_metrics_by_root or {}
+    graph_nodes = graph_nodes or {}
+    graph_unresolved = graph_unresolved or []
 
     for package_name, version in dependencies.items():
         try:
@@ -144,8 +153,43 @@ async def _scan_direct_dependencies(dependencies, ecosystem="npm"):
             downloads = None
 
         popularity_score = calculate_popularity_score(downloads)
+
+        matching_roots = [
+            root_id
+            for root_id, node in graph_nodes.items()
+            if str(node.get("name", "")).strip().lower()
+            == str(package_name).strip().lower()
+            and str(node.get("version", ""))
+            == str(resolved_version)
+            and root_id in graph_metrics_by_root
+        ]
+
+        graph_metrics = (
+            graph_metrics_by_root.get(matching_roots[0], {})
+            if matching_roots
+            else {}
+        )
+
+        reachable_nodes = set(graph_metrics.get("bfs", []))
+        reachable_names = {
+            str(graph_nodes[node_id].get("name", "")).strip().lower()
+            for node_id in reachable_nodes
+            if node_id in graph_nodes
+        }
+
+        package_metadata = {
+            **package,
+            "graph_metrics": graph_metrics,
+            "unresolved_dependencies": [
+                item
+                for item in graph_unresolved
+                if str(item.get("name", "")).strip().lower()
+                in reachable_names
+            ]
+        }
+
         dependency_health_score = calculate_dependency_health_score(
-            package
+            package_metadata
         )
 
         trust_score = calculate_trust_score(
@@ -205,6 +249,18 @@ async def scan_dependencies(dependencies, ecosystem="npm"):
         ecosystem=ecosystem
     )
 
+async def scan_dependencies_with_existing_graph(
+    dependencies,
+    dependency_graph,
+    ecosystem="npm"
+):
+    return await _scan_direct_dependencies(
+        dependencies,
+        ecosystem=ecosystem,
+        graph_metrics_by_root=dependency_graph.get("metrics", {}),
+        graph_nodes=dependency_graph.get("nodes", {}),
+        graph_unresolved=dependency_graph.get("unresolved", [])
+    )
 
 async def scan_dependencies_with_graph(dependencies, ecosystem="npm"):
     ecosystem = ecosystem.lower()
@@ -229,7 +285,10 @@ async def scan_dependencies_with_graph(dependencies, ecosystem="npm"):
 
     direct_results = await _scan_direct_dependencies(
         dependencies,
-        ecosystem=ecosystem
+        ecosystem=ecosystem,
+        graph_metrics_by_root=dependency_graph.get("metrics", {}),
+        graph_nodes=dependency_graph.get("nodes", {}),
+        graph_unresolved=dependency_graph.get("unresolved", [])
     )
 
     direct_keys = {

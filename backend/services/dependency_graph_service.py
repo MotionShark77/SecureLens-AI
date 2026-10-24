@@ -126,25 +126,44 @@ class DependencyGraph:
                 "edge_count": 0,
                 "depth": 0,
                 "width": 0,
-                "has_cycle": self.has_cycle(),
+                "has_cycle": False,
                 "bfs": [],
                 "dfs": []
             }
 
-        reachable = set(self.bfs(start))
-
+        bfs_nodes = self.bfs(start)
+        reachable = set(bfs_nodes)
         edge_count = sum(
-            len(self.graph[package])
+            len(self.graph[package] & reachable)
             for package in reachable
         )
+
+        visited = set()
+        active = set()
+
+        def visit(package):
+            visited.add(package)
+            active.add(package)
+
+            for dependency in self.graph[package] & reachable:
+                if dependency not in visited:
+                    if visit(dependency):
+                        return True
+                elif dependency in active:
+                    return True
+
+            active.remove(package)
+            return False
+
+        has_cycle = visit(start) if start not in visited else False
 
         return {
             "node_count": len(reachable),
             "edge_count": edge_count,
             "depth": self.get_depth(start),
             "width": self.get_width(start),
-            "has_cycle": self.has_cycle(),
-            "bfs": self.bfs(start),
+            "has_cycle": has_cycle,
+            "bfs": bfs_nodes,
             "dfs": self.dfs(start)
         }
 
