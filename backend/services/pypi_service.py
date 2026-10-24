@@ -164,8 +164,12 @@ async def get_downloads(package_name):
 
         downloads = downloads_data.get("last_month")
 
-        if isinstance(downloads, int) and not isinstance(downloads, bool):
-            return max(0, downloads)
+        if ( 
+            isinstance(downloads, int) 
+            and not isinstance(downloads, bool) 
+            and downloads >= 0 
+        ): 
+            return downloads
 
         return None
 

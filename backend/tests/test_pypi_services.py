@@ -359,3 +359,33 @@ async def test_get_downloads_invalid_response_structure(monkeypatch):
     )
 
     assert await get_downloads("requests") is None
+
+@pytest.mark.asyncio
+async def test_get_downloads_negative_count(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return {"data": {"last_month": -5}}
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.pypi_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("requests")
+
+    assert result is None

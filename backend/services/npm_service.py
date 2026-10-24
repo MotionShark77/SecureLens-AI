@@ -122,8 +122,12 @@ async def get_downloads(package_name):
         data = response.json()
         downloads = data.get("downloads")
 
-        if isinstance(downloads, int) and not isinstance(downloads, bool):
-            return max(0, downloads)
+        if (
+            isinstance(downloads, int)
+            and not isinstance(downloads, bool)
+            and downloads >= 0
+        ):
+            return downloads
 
         return None
 

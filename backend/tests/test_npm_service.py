@@ -362,3 +362,33 @@ async def test_get_downloads_invalid_count(monkeypatch):
     result = await get_downloads("lodash")
 
     assert result is None
+
+@pytest.mark.asyncio
+async def test_get_downloads_negative_count(monkeypatch):
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return {"downloads": -5}
+
+    class MockClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        "services.npm_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    result = await get_downloads("lodash")
+
+    assert result is None
