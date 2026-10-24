@@ -1181,3 +1181,82 @@ def test_upload_project_total_includes_unknown_severity(monkeypatch):
     assert data["project"]["total_vulnerabilities"] == 4
     assert data["severity"]["moderate"] == 2
     assert data["dependencies"][0]["total_vulnerabilities"] == 4
+
+def test_upload_package_applies_graph_penalties(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        return [
+            {
+                "name": "lodash",
+                "version": "4.17.0",
+                "resolved_version": "4.17.0",
+                "risk": "safe",
+                "trust_score": 90.0,
+                "trust_risk": "low",
+                "vulnerability_score": 100,
+                "maintenance_score": 100,
+                "popularity_score": 100,
+                "dependency_health_score": 100,
+                "has_repository": True,
+                "has_maintainers": True,
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "remediation": [],
+                "vulnerabilities": []
+            }
+        ]
+
+    async def mock_build(self, dependencies, ecosystem="npm"):
+        return {
+            "roots": ["lodash@4.17.0"],
+            "nodes": {
+                "lodash@4.17.0": {
+                    "name": "lodash",
+                    "version": "4.17.0",
+                    "ecosystem": "npm"
+                }
+            },
+            "unresolved": [],
+            "metrics": {
+                "lodash@4.17.0": {
+                    "bfs": ["lodash@4.17.0"],
+                    "depth": 1,
+                    "width": 1,
+                    "has_cycle": True
+                }
+            }
+        }
+
+    monkeypatch.setattr("main.scan_dependencies", mock_scan_dependencies)
+    monkeypatch.setattr(
+        "main.DependencyGraphResolver.build",
+        mock_build
+    )
+
+    package_json = json.dumps({
+        "name": "graph-test-project",
+        "version": "1.0.0",
+        "dependencies": {
+            "lodash": "4.17.0"
+        }
+    })
+
+    response = client.post(
+        "/upload-package?detail=true",
+        files={
+            "file": (
+                "package.json",
+                package_json,
+                "application/json"
+            )
+        }
+    )
+
+    assert response.status_code == 200
+
+    dependency = response.json()["dependencies"][0]
+
+    assert dependency["dependency_health_score"] == 75
+    assert dependency["trust_score"] < 100

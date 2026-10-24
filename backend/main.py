@@ -938,6 +938,73 @@ async def upload_package(
         ecosystem=ecosystem
     )
 
+    graph_nodes = dependency_graph.get("nodes", {})
+    graph_metrics = dependency_graph.get("metrics", {})
+    graph_unresolved = dependency_graph.get("unresolved", [])
+
+    for result in results:
+        if "dependency_health_score" not in result:
+            continue
+
+        package_name = str(result.get("name", "")).strip().lower()
+        resolved_version = str(
+            result.get("resolved_version") or result.get("version") or ""
+        )
+
+        matching_roots = [
+            root_id
+            for root_id, node in graph_nodes.items()
+            if str(node.get("name", "")).strip().lower() == package_name
+            and str(node.get("version", "")) == resolved_version
+            and root_id in graph_metrics
+        ]
+
+        if not matching_roots:
+            continue
+
+        root_id = matching_roots[0]
+        metrics = graph_metrics[root_id]
+        reachable_nodes = set(metrics.get("bfs", []))
+        reachable_names = {
+            str(graph_nodes[node_id].get("name", "")).strip().lower()
+            for node_id in reachable_nodes
+            if node_id in graph_nodes
+        }
+
+        package_metadata = {
+            "dependency_metadata_available": True,
+            "dependencies": {},
+            "graph_metrics": metrics,
+            "unresolved_dependencies": [
+                item
+                for item in graph_unresolved
+                if str(item.get("name", "")).strip().lower() in reachable_names
+            ]
+        }
+
+        old_health = result["dependency_health_score"]
+        graph_health = calculate_dependency_health_score(package_metadata)
+        graph_penalty = 100 - graph_health
+
+        result["dependency_health_score"] = max(
+            0, min(100, old_health - graph_penalty)
+        )
+
+        trust_result = calculate_trust_score(
+            result.get("critical", 0),
+            result.get("high", 0),
+            result.get("moderate", 0),
+            result.get("low", 0),
+            bool(result.get("has_repository", False)),
+            bool(result.get("has_maintainers", False)),
+            result.get("maintenance_score", 0),
+            result.get("popularity_score", 0),
+            result["dependency_health_score"]
+        )
+
+        result["trust_score"] = trust_result["trust_score"]
+        result["trust_risk"] = trust_result["risk"]
+
     # Identify direct package/version pairs already scanned above.
     scanned_direct = {
         (

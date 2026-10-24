@@ -221,6 +221,8 @@ async def _scan_direct_dependencies(
             "name": package_name,
             "version": version,
             "resolved_version": resolved_version,
+            "has_repository": bool(package.get("repository")),
+            "has_maintainers": bool(package.get("maintainers")),
             "risk": risk,
             "trust_score": trust_score["trust_score"],
             "trust_risk": trust_score["risk"],
