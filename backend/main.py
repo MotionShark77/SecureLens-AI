@@ -19,10 +19,28 @@ from services.pypi_service import (
 )
 from services.maven_service import _resolve_parent_dependencies
 from services.dependency_graph_service import DependencyGraphResolver
+from contextlib import asynccontextmanager
+from services.database_service import get_cache_collection, close_database_connection
 
 MAX_UPLOAD_SIZE = 2 * 1024 * 1024
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        await get_cache_collection()
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning(
+            "MongoDB unavailable at startup; caching will be disabled until available.",
+            exc_info=True
+        )
+
+    yield
+
+    await close_database_connection()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
