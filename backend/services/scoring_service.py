@@ -55,7 +55,6 @@ def calculate_dependency_health_score(package):
     score = 100
 
     dependencies = package.get("dependencies", {})
-
     dependency_count = len(dependencies)
 
     if dependency_count > 50:
@@ -75,8 +74,28 @@ def calculate_dependency_health_score(package):
     elif metadata_available is None and not dependencies:
         score -= 5
 
-    return max(0, min(score, 100))
+    graph_metrics = package.get("graph_metrics", {})
 
+    depth = graph_metrics.get("depth", 0)
+    width = graph_metrics.get("width", 0)
+
+    if depth > 10:
+        score -= 20
+    elif depth > 5:
+        score -= 10
+
+    if width > 50:
+        score -= 20
+    elif width > 20:
+        score -= 10
+
+    if graph_metrics.get("has_cycle"):
+        score -= 25
+
+    unresolved_dependencies = package.get("unresolved_dependencies", [])
+    score -= min(len(unresolved_dependencies) * 10, 30)
+
+    return max(0, min(score, 100))
 
 def calculate_vulnerability_score(
     critical,

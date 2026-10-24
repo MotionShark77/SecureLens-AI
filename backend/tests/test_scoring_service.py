@@ -87,3 +87,65 @@ def test_trust_score_with_unavailable_popularity():
     assert result["trust_score"] == 100
     assert result["popularity_score"] is None
     assert result["risk"] == "low"
+
+def test_dependency_health_with_deep_graph():
+    package = {
+        "dependencies": {},
+        "dependency_metadata_available": True,
+        "graph_metrics": {
+            "depth": 8,
+            "width": 2,
+            "has_cycle": False
+        }
+    }
+
+    score = calculate_dependency_health_score(package)
+
+    assert score < 100
+
+
+def test_dependency_health_with_wide_graph():
+    package = {
+        "dependencies": {},
+        "dependency_metadata_available": True,
+        "graph_metrics": {
+            "depth": 2,
+            "width": 60,
+            "has_cycle": False
+        }
+    }
+
+    score = calculate_dependency_health_score(package)
+
+    assert score < 100
+
+
+def test_dependency_health_with_cyclic_graph():
+    package = {
+        "dependencies": {},
+        "dependency_metadata_available": True,
+        "graph_metrics": {
+            "depth": 2,
+            "width": 3,
+            "has_cycle": True
+        }
+    }
+
+    score = calculate_dependency_health_score(package)
+
+    assert score < 100
+
+
+def test_dependency_health_with_unresolved_dependencies():
+    package = {
+        "dependencies": {},
+        "dependency_metadata_available": True,
+        "unresolved_dependencies": [
+            {"name": "missing-library"},
+            {"name": "unknown-library"}
+        ]
+    }
+
+    score = calculate_dependency_health_score(package)
+
+    assert score < 100
