@@ -450,6 +450,215 @@ async def _resolve_parent_dependencies(pom_content, visited=None):
 
     return inherited
 
+async def _resolve_imported_boms(pom_content, visited=None):
+    if visited is None:
+        visited = set()
+
+    try:
+        root = ET.fromstring(pom_content)
+    except ET.ParseError:
+        return {}
+
+    namespace = (
+        root.tag.split("}")[0] + "}"
+        if root.tag.startswith("{")
+        else ""
+    )
+
+    properties = {}
+    properties_element = root.find(f"{namespace}properties")
+
+    if properties_element is not None:
+        for prop in properties_element:
+            if prop.text:
+                properties[prop.tag.split("}")[-1]] = prop.text.strip()
+
+    def resolve_property(value):
+        if not value:
+            return None
+
+        for _ in range(10):
+            updated = re.sub(
+                r"\$\{([^}]+)\}",
+                lambda match: properties.get(
+                    match.group(1),
+                    match.group(0)
+                ),
+                value
+            )
+
+            if updated == value:
+                break
+
+            value = updated
+
+        if "${" in value:
+            return None
+
+        return value.strip()
+
+    management = root.find(
+        f"{namespace}dependencyManagement/"
+        f"{namespace}dependencies"
+    )
+
+    if management is None:
+        return {}
+
+    managed = {}
+
+    for dependency in management.findall(
+        f"{namespace}dependency"
+    ):
+        scope = dependency.findtext(
+            f"{namespace}scope",
+            default=""
+        )
+        dependency_type = dependency.findtext(
+            f"{namespace}type",
+            default="jar"
+        )
+
+        if scope.strip() != "import" or dependency_type.strip() != "pom":
+            continue
+
+        group_id = resolve_property(
+            dependency.findtext(f"{namespace}groupId")
+        )
+        artifact_id = resolve_property(
+            dependency.findtext(f"{namespace}artifactId")
+        )
+        version = resolve_property(
+            dependency.findtext(f"{namespace}version")
+        )
+
+        if not group_id or not artifact_id or not version:
+            continue
+
+        coordinates = (group_id, artifact_id, version)
+
+        if coordinates in visited:
+            continue
+
+        visited.add(coordinates)
+
+        bom_url = (
+            "https://repo1.maven.org/maven2/"
+            f"{group_id.replace('.', '/')}/{artifact_id}/{version}/"
+            f"{artifact_id}-{version}.pom"
+        )
+
+        try:
+            async with httpx.AsyncClient(
+                trust_env=False,
+                timeout=15.0
+            ) as client:
+                response = await client.get(bom_url)
+
+            if response.status_code != 200:
+                continue
+
+            bom_content = response.text
+
+        except httpx.RequestError:
+            continue
+
+        bom_versions = await _resolve_imported_boms(
+            bom_content,
+            visited
+        )
+
+        for key, value in bom_versions.items():
+            managed.setdefault(key, value)
+
+        try:
+            bom_root = ET.fromstring(bom_content)
+        except ET.ParseError:
+            continue
+
+        bom_namespace = (
+            bom_root.tag.split("}")[0] + "}"
+            if bom_root.tag.startswith("{")
+            else ""
+        )
+
+        bom_properties = {}
+        bom_properties_element = bom_root.find(
+            f"{bom_namespace}properties"
+        )
+
+        if bom_properties_element is not None:
+            for prop in bom_properties_element:
+                if prop.text:
+                    bom_properties[prop.tag.split("}")[-1]] = (
+                        prop.text.strip()
+                    )
+
+        def resolve_bom_property(value):
+            if not value:
+                return None
+
+            for _ in range(10):
+                updated = re.sub(
+                    r"\$\{([^}]+)\}",
+                    lambda match: bom_properties.get(
+                        match.group(1),
+                        match.group(0)
+                    ),
+                    value
+                )
+
+                if updated == value:
+                    break
+
+                value = updated
+
+            if "${" in value:
+                return None
+
+            return value.strip()
+
+        bom_management = bom_root.find(
+            f"{bom_namespace}dependencyManagement/"
+            f"{bom_namespace}dependencies"
+        )
+
+        if bom_management is None:
+            continue
+
+        for item in bom_management.findall(
+            f"{bom_namespace}dependency"
+        ):
+            item_scope = item.findtext(
+                f"{bom_namespace}scope",
+                default=""
+            )
+            item_type = item.findtext(
+                f"{bom_namespace}type",
+                default="jar"
+            )
+
+            if item_scope.strip() == "import" and item_type.strip() == "pom":
+                continue
+
+            item_group = resolve_bom_property(
+                item.findtext(f"{bom_namespace}groupId")
+            )
+            item_artifact = resolve_bom_property(
+                item.findtext(f"{bom_namespace}artifactId")
+            )
+            item_version = resolve_bom_property(
+                item.findtext(f"{bom_namespace}version")
+            )
+
+            if item_group and item_artifact and item_version:
+                managed.setdefault(
+                    f"{item_group}:{item_artifact}",
+                    item_version
+                )
+
+    return managed
+
 async def _get_maven_versions(group_id, artifact_id):
     group_path = group_id.replace(".", "/")
 
@@ -567,6 +776,11 @@ async def get_package_version(package_name, version_spec):
                 pom_content
             )
 
+            bom_versions = await _resolve_imported_boms(
+                pom_content
+            )
+
+            inherited_versions.update(bom_versions)
             dependencies = _parse_pom_dependencies(
                 pom_content,
                 inherited_versions=inherited_versions

@@ -827,3 +827,82 @@ async def test_maven_package_version_resolves_parent_managed_dependencies(monkey
         "org.example:managed-library": "2.4.0"
     }
     assert package["unresolved_dependencies"] == []
+
+@pytest.mark.asyncio
+async def test_maven_package_version_resolves_imported_bom(monkeypatch):
+    from services import maven_service
+
+    pom_content = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>com.example</groupId>
+                    <artifactId>example-bom</artifactId>
+                    <version>3.1.0</version>
+                    <type>pom</type>
+                    <scope>import</scope>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>managed-library</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    bom_content = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.example</groupId>
+                    <artifactId>managed-library</artifactId>
+                    <version>4.2.0</version>
+                </dependency>
+            </dependencies>
+        </dependencyManagement>
+    </project>
+    """
+
+    class MockResponse:
+        def __init__(self, text):
+            self.status_code = 200
+            self.text = text
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            if url.endswith("example-library-1.0.0.pom"):
+                return MockResponse(pom_content)
+            if url.endswith("example-bom-3.1.0.pom"):
+                return MockResponse(bom_content)
+            return MockResponse("<project/>")
+
+    monkeypatch.setattr(
+        maven_service.httpx,
+        "AsyncClient",
+        MockClient
+    )
+
+    package, version = await maven_service.get_package_version(
+        "org.example:example-library",
+        "1.0.0"
+    )
+
+    assert version == "1.0.0"
+    assert package["dependencies"] == {
+        "org.example:managed-library": "4.2.0"
+    }
+    assert package["unresolved_dependencies"] == []
