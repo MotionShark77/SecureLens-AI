@@ -545,6 +545,7 @@ async def get_package_version(package_name, version_spec):
     )
 
     dependencies = {}
+    unresolved_dependencies = []
     dependency_metadata_available = False
     description = ""
 
@@ -563,6 +564,9 @@ async def get_package_version(package_name, version_spec):
         if response.status_code == 200:
             pom_content = response.text
             dependencies = _parse_pom_dependencies(
+                pom_content
+            )
+            unresolved_dependencies = _get_unresolved_pom_dependencies(
                 pom_content
             )
             dependency_metadata_available = True
@@ -594,6 +598,7 @@ async def get_package_version(package_name, version_spec):
         "organization": pom_metadata["organization"],
         "maintainers": [],
         "dependencies": dependencies,
+        "unresolved_dependencies": unresolved_dependencies,
         "dependency_metadata_available": dependency_metadata_available,
         "deprecated": False,
         "time": {}
@@ -602,3 +607,169 @@ async def get_package_version(package_name, version_spec):
     return package, resolved_version
 async def get_downloads(package_name):
     return None
+
+def _get_unresolved_pom_dependencies(
+    pom_content,
+    inherited_versions=None
+):
+    inherited_versions = inherited_versions or {}
+
+    try:
+        root = ET.fromstring(pom_content)
+    except ET.ParseError:
+        return []
+
+    if root.tag.startswith("{"):
+        namespace = root.tag.split("}")[0] + "}"
+    else:
+        namespace = ""
+
+    properties = {}
+    properties_element = root.find(f"{namespace}properties")
+
+    if properties_element is not None:
+        for prop in properties_element:
+            property_name = prop.tag.split("}")[-1]
+            if prop.text:
+                properties[property_name] = prop.text.strip()
+
+    project_group = root.findtext(f"{namespace}groupId")
+    project_artifact = root.findtext(f"{namespace}artifactId")
+    project_version = root.findtext(f"{namespace}version")
+
+    parent = root.find(f"{namespace}parent")
+
+    if parent is not None:
+        parent_group = parent.findtext(f"{namespace}groupId")
+        parent_version = parent.findtext(f"{namespace}version")
+
+        if not project_group:
+            project_group = parent_group
+
+        if not project_version:
+            project_version = parent_version
+
+    if project_group:
+        properties["project.groupId"] = project_group
+        properties["pom.groupId"] = project_group
+
+    if project_artifact:
+        properties["project.artifactId"] = project_artifact
+        properties["pom.artifactId"] = project_artifact
+
+    if project_version:
+        properties["project.version"] = project_version
+        properties["pom.version"] = project_version
+
+    def resolve_properties(value):
+        if not value:
+            return None
+
+        for _ in range(10):
+            updated = re.sub(
+                r"\$\{([^}]+)\}",
+                lambda match: properties.get(
+                    match.group(1),
+                    match.group(0)
+                ),
+                value
+            )
+
+            if updated == value:
+                break
+
+            value = updated
+
+        if "${" in value:
+            return None
+
+        return value.strip()
+
+    managed_versions = {}
+
+    management_element = root.find(
+        f"{namespace}dependencyManagement/"
+        f"{namespace}dependencies"
+    )
+
+    if management_element is not None:
+        for dependency in management_element.findall(
+            f"{namespace}dependency"
+        ):
+            group_id = dependency.findtext(
+                f"{namespace}groupId"
+            )
+            artifact_id = dependency.findtext(
+                f"{namespace}artifactId"
+            )
+            version = dependency.findtext(
+                f"{namespace}version"
+            )
+
+            if not group_id or not artifact_id or not version:
+                continue
+
+            version = resolve_properties(version)
+
+            if version:
+                managed_versions[
+                    (group_id.strip(), artifact_id.strip())
+                ] = version
+
+    dependencies_element = root.find(
+        f"{namespace}dependencies"
+    )
+
+    if dependencies_element is None:
+        return []
+
+    unresolved = []
+
+    for dependency in dependencies_element.findall(
+        f"{namespace}dependency"
+    ):
+        group_id = dependency.findtext(
+            f"{namespace}groupId"
+        )
+        artifact_id = dependency.findtext(
+            f"{namespace}artifactId"
+        )
+        version = dependency.findtext(
+            f"{namespace}version"
+        )
+        scope = dependency.findtext(
+            f"{namespace}scope",
+            default="compile"
+        )
+
+        if not group_id or not artifact_id:
+            continue
+
+        group_id = group_id.strip()
+        artifact_id = artifact_id.strip()
+        scope = (scope or "compile").strip()
+
+        if scope in {"test", "provided", "system"}:
+            continue
+
+        if version:
+            version = resolve_properties(version)
+        else:
+            version = managed_versions.get(
+                (group_id, artifact_id)
+            )
+
+            if not version:
+                version = inherited_versions.get(
+                    f"{group_id}:{artifact_id}"
+                )
+
+        if not version:
+            unresolved.append({
+                "group_id": group_id,
+                "artifact_id": artifact_id,
+                "dependency": f"{group_id}:{artifact_id}",
+                "reason": "version_missing_or_unresolved"
+            })
+
+    return unresolved

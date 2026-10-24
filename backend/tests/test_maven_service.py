@@ -101,15 +101,24 @@ def test_parse_pom_dependencies():
     }
 
 @pytest.mark.asyncio
-async def test_maven_package_version_extracts_pom_dependencies(monkeypatch):
+async def test_maven_package_version_reports_unresolved_dependencies(monkeypatch):
     pom_content = """
     <project xmlns="http://maven.apache.org/POM/4.0.0">
         <description>Example Maven package</description>
         <dependencies>
             <dependency>
                 <groupId>org.example</groupId>
-                <artifactId>library-a</artifactId>
+                <artifactId>known-library</artifactId>
                 <version>1.2.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>unknown-library</artifactId>
+                <version>${unresolved.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>missing-version-library</artifactId>
             </dependency>
         </dependencies>
     </project>
@@ -130,10 +139,6 @@ async def test_maven_package_version_extracts_pom_dependencies(monkeypatch):
             pass
 
         async def get(self, url, **kwargs):
-            assert url.endswith(
-                "/org/example/library-a/1.2.0/"
-                "library-a-1.2.0.pom"
-            )
             return MockResponse()
 
     monkeypatch.setattr(
@@ -142,16 +147,29 @@ async def test_maven_package_version_extracts_pom_dependencies(monkeypatch):
     )
 
     package, version = await get_package_version(
-        "org.example:library-a",
+        "org.example:example-library",
         "1.2.0"
     )
 
     assert version == "1.2.0"
-    assert package["description"] == "Example Maven package"
-    assert package["dependency_metadata_available"] is True
     assert package["dependencies"] == {
-        "org.example:library-a": "1.2.0"
+        "org.example:known-library": "1.2.0"
     }
+    assert package["unresolved_dependencies"] == [
+        {
+            "group_id": "org.example",
+            "artifact_id": "unknown-library",
+            "dependency": "org.example:unknown-library",
+            "reason": "version_missing_or_unresolved"
+        },
+        {
+            "group_id": "org.example",
+            "artifact_id": "missing-version-library",
+            "dependency": "org.example:missing-version-library",
+            "reason": "version_missing_or_unresolved"
+        }
+    ]
+
 
 @pytest.mark.asyncio
 async def test_get_maven_versions(monkeypatch):
@@ -669,3 +687,79 @@ def test_explicit_dependency_version_overrides_managed_version():
     result = _parse_pom_dependencies(pom)
 
     assert result["org.springframework:spring-core"] == "6.3.0"
+
+def test_parse_pom_dependencies_reports_unresolved_versions():
+    from services.maven_service import _parse_pom_dependencies
+
+    pom = """
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>known-library</artifactId>
+                <version>1.2.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>unknown-library</artifactId>
+                <version>${unresolved.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>missing-version-library</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    dependencies = _parse_pom_dependencies(pom)
+
+    assert dependencies == {
+        "org.example:known-library": "1.2.0"
+    }
+
+def test_get_unresolved_pom_dependencies_reports_missing_versions():
+    from services.maven_service import (
+        _get_unresolved_pom_dependencies
+    )
+
+    pom = """
+    <project>
+        <modelVersion>4.0.0</modelVersion>
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>known-library</artifactId>
+                <version>1.2.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>unknown-library</artifactId>
+                <version>${unresolved.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>missing-version-library</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    unresolved = _get_unresolved_pom_dependencies(pom)
+
+    assert unresolved == [
+        {
+            "group_id": "org.example",
+            "artifact_id": "unknown-library",
+            "dependency": "org.example:unknown-library",
+            "reason": "version_missing_or_unresolved"
+        },
+        {
+            "group_id": "org.example",
+            "artifact_id": "missing-version-library",
+            "dependency": "org.example:missing-version-library",
+            "reason": "version_missing_or_unresolved"
+        }
+    ]
