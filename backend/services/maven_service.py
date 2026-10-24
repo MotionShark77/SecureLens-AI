@@ -563,11 +563,18 @@ async def get_package_version(package_name, version_spec):
 
         if response.status_code == 200:
             pom_content = response.text
-            dependencies = _parse_pom_dependencies(
+            inherited_versions = await _resolve_parent_dependencies(
                 pom_content
             )
+
+            dependencies = _parse_pom_dependencies(
+                pom_content,
+                inherited_versions=inherited_versions
+            )
+
             unresolved_dependencies = _get_unresolved_pom_dependencies(
-                pom_content
+                pom_content,
+                inherited_versions=inherited_versions
             )
             dependency_metadata_available = True
             pom_metadata = _parse_pom_metadata(

@@ -763,3 +763,67 @@ def test_get_unresolved_pom_dependencies_reports_missing_versions():
             "reason": "version_missing_or_unresolved"
         }
     ]
+
+@pytest.mark.asyncio
+async def test_maven_package_version_resolves_parent_managed_dependencies(monkeypatch):
+    from services import maven_service
+
+    pom_content = """
+    <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <description>Example Maven package</description>
+        <parent>
+            <groupId>com.example</groupId>
+            <artifactId>parent-project</artifactId>
+            <version>1.0.0</version>
+        </parent>
+        <artifactId>example-library</artifactId>
+        <dependencies>
+            <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>managed-library</artifactId>
+            </dependency>
+        </dependencies>
+    </project>
+    """
+
+    async def mock_resolve_parent_dependencies(content):
+        return {"org.example:managed-library": "2.4.0"}
+
+    class MockResponse:
+        status_code = 200
+        text = pom_content
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            return MockResponse()
+
+    monkeypatch.setattr(
+        maven_service,
+        "_resolve_parent_dependencies",
+        mock_resolve_parent_dependencies
+    )
+    monkeypatch.setattr(
+        maven_service.httpx,
+        "AsyncClient",
+        MockClient
+    )
+
+    package, version = await maven_service.get_package_version(
+        "org.example:example-library",
+        "1.0.0"
+    )
+
+    assert version == "1.0.0"
+    assert package["dependencies"] == {
+        "org.example:managed-library": "2.4.0"
+    }
+    assert package["unresolved_dependencies"] == []
