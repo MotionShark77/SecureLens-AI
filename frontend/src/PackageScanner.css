@@ -1,0 +1,348 @@
+.package-scanner {
+  margin: 45px auto;
+  padding: 30px;
+  text-align: left;
+  background: #181c25;
+  border: 1px solid #2b3240;
+  border-radius: 14px;
+}
+
+.scanner-heading {
+  margin-bottom: 25px;
+}
+
+.scanner-heading h2 {
+  margin: 10px 0;
+  color: #ffffff;
+  font-size: 28px;
+}
+
+.scanner-heading p {
+  color: #9aa4b2;
+  font-size: 15px;
+}
+
+.section-label {
+  color: #60a5fa;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 1.5px;
+}
+
+.package-form {
+  display: flex;
+  align-items: end;
+  gap: 15px;
+  flex-wrap: wrap;
+  padding: 20px;
+  background: #202632;
+  border-radius: 10px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-group label {
+  color: #b8c0cc;
+  font-size: 13px;
+}
+
+.form-group select,
+.form-group input {
+  min-height: 43px;
+  padding: 10px 12px;
+  color: #ffffff;
+  background: #151922;
+  border: 1px solid #343b49;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.package-input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.package-form button {
+  min-height: 43px;
+  margin: 0;
+}
+
+.package-error {
+  margin-top: 20px;
+  padding: 12px;
+  color: #ff8a8a;
+  background: #351e26;
+  border-radius: 6px;
+}
+
+.package-loading {
+  padding: 25px;
+  text-align: center;
+  color: #60a5fa;
+}
+
+.package-results {
+  margin-top: 30px;
+}
+
+.package-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 22px;
+  background: #202632;
+  border-radius: 10px;
+}
+
+.package-header h3 {
+  margin: 10px 0;
+  color: #ffffff;
+  font-size: 25px;
+  overflow-wrap: anywhere;
+}
+
+.package-header p {
+  margin: 7px 0;
+  color: #9aa4b2;
+  font-size: 14px;
+}
+
+.package-trust-score {
+  min-width: 140px;
+  padding: 15px;
+  text-align: center;
+  background: #151922;
+  border: 1px solid #343b49;
+  border-radius: 10px;
+}
+
+.package-trust-score span {
+  display: block;
+  color: #9aa4b2;
+  font-size: 11px;
+}
+
+.package-trust-score strong {
+  display: inline-block;
+  margin-top: 8px;
+  color: #60a5fa;
+  font-size: 34px;
+}
+
+.package-trust-score small {
+  color: #9aa4b2;
+}
+
+.package-trust-score .trust-risk {
+  margin-top: 8px;
+  color: #8ee6a8;
+  text-transform: uppercase;
+}
+
+.package-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 15px;
+}
+
+.package-stat {
+  padding: 18px;
+  background: #202632;
+  border-radius: 8px;
+}
+
+.package-stat span {
+  display: block;
+  margin-bottom: 8px;
+  color: #9aa4b2;
+  font-size: 13px;
+}
+
+.package-stat strong {
+  color: #ffffff;
+  font-size: 22px;
+}
+
+.package-section {
+  margin-top: 20px;
+  padding: 20px;
+  background: #202632;
+  border-radius: 8px;
+}
+
+.package-section h4 {
+  margin: 0 0 18px;
+  color: #ffffff;
+  font-size: 17px;
+}
+
+.package-score-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+}
+
+.package-score {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.package-score span {
+  color: #b8c0cc;
+  font-size: 13px;
+}
+
+.package-score strong {
+  color: #ffffff;
+}
+
+.score-track {
+  height: 7px;
+  overflow: hidden;
+  background: #151922;
+  border-radius: 10px;
+}
+
+.score-fill {
+  height: 100%;
+  background: #3b82f6;
+  border-radius: 10px;
+}
+
+.package-severity {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+}
+
+.package-severity div {
+  padding: 12px;
+  text-align: center;
+  background: #151922;
+  border-radius: 6px;
+}
+
+.package-severity span {
+  display: block;
+  margin-bottom: 8px;
+  color: #9aa4b2;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.package-severity strong {
+  color: #ffffff;
+  font-size: 20px;
+}
+
+.package-explanation {
+  padding-left: 20px;
+}
+
+.package-explanation li {
+  margin-bottom: 10px;
+  color: #b8c0cc;
+  line-height: 1.5;
+}
+
+.package-vulnerability {
+  margin-top: 12px;
+  padding: 15px;
+  background: #151922;
+  border: 1px solid #343b49;
+  border-radius: 7px;
+}
+
+.package-vulnerability strong {
+  color: #ffffff;
+}
+
+.package-vulnerability span {
+  float: right;
+  color: #ff8a8a;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+
+.package-vulnerability p {
+  margin-top: 10px;
+  color: #b8c0cc;
+  line-height: 1.5;
+}
+
+@media (max-width: 650px) {
+  .package-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .package-stats,
+  .package-score-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .package-severity {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .package-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.package-description p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.package-description .collapsed {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.package-description .expanded {
+  display: block;
+}
+
+.description-toggle {
+  margin: 8px 0 0;
+  padding: 5px 0;
+  background: transparent;
+  color: #60a5fa;
+  font-size: 13px;
+}
+
+.description-toggle:hover {
+  background: transparent;
+  color: #93c5fd;
+}
+
+.trust-risk.low {
+  color: #4ade80;
+}
+
+.trust-risk.medium {
+  color: #facc15;
+}
+
+.trust-risk.high {
+  color: #fb923c;
+}
+
+.trust-risk.critical {
+  color: #f87171;
+}
+
+.trust-risk.unknown {
+  color: #9ca3af;
+}

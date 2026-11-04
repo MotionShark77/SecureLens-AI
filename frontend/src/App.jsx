@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import './App.css'
+import PackageScanner from './PackageScanner.jsx'
 
 function App() {
   const [file, setFile] = useState(null)
@@ -8,6 +9,38 @@ function App() {
   const [error, setError] = useState('')
   const [showDetails, setShowDetails] = useState(false)
   const [dependencyFilter, setDependencyFilter] = useState('all')
+  const [searchTerm, setSearchTerm] = useState('')
+  const [sortBy, setSortBy] = useState('trust_score')
+  const [sortOrder, setSortOrder] = useState('asc')
+  const [expandedDependencies, setExpandedDependencies] = useState({})
+
+  const filteredDependencies = (result?.dependencies || [])
+    .filter(dependency => {
+      const matchesSearch = dependency.name
+        .toLowerCase()
+        .includes(searchTerm.toLowerCase())
+
+      const matchesType =
+        dependencyFilter === 'all' ||
+        dependency.type === dependencyFilter
+
+      return matchesSearch && matchesType
+    })
+    .sort((a, b) => {
+      const valueA = a[sortBy] ?? (sortOrder === 'asc' ? Infinity : -Infinity)
+      const valueB = b[sortBy] ?? (sortOrder === 'asc' ? Infinity : -Infinity)
+
+      return sortOrder === 'asc'
+        ? valueA - valueB
+        : valueB - valueA
+    })
+
+  const toggleDependency = name => {
+    setExpandedDependencies(previous => ({
+      ...previous,
+      [name]: !previous[name]
+    }))
+  }
 
   const handleFileChange = (event) => {
     setFile(event.target.files[0])
@@ -18,7 +51,7 @@ function App() {
 
   const scanProject = async () => {
     if (!file) {
-      setError('Please select a JSON file first.')
+      setError('Please select a project manifest first.')
       return
     }
 
@@ -64,6 +97,8 @@ function App() {
 
       <h2>AI-Powered Dependency Security Scanner</h2>
 
+      <PackageScanner />
+
       <h3>Scan Your Project</h3>
 
       <p>
@@ -73,6 +108,7 @@ function App() {
 
       <input
         type="file"
+        accept=".json,.txt,.xml"
         onChange={handleFileChange}
       />
 
@@ -130,8 +166,78 @@ function App() {
             <p>Low: {result.severity?.low || 0}</p>
           </div>
 
+          <div className="project-analysis">
+            <h3>Vulnerability Analysis</h3>
+
+            <div className="analysis-grid">
+              <div className="analysis-card">
+                <h4>Direct Vulnerabilities</h4>
+                <strong>
+                  {result.project?.direct_vulnerabilities ?? 0}
+                </strong>
+              </div>
+
+              <div className="analysis-card">
+                <h4>Transitive Vulnerabilities</h4>
+                <strong>
+                  {result.project?.transitive_vulnerabilities ?? 0}
+                </strong>
+              </div>
+
+              <div className="analysis-card">
+                <h4>Direct Dependencies</h4>
+                <strong>{result.dependency_graph?.roots?.length ?? 0}</strong>
+              </div>
+
+              <div className="analysis-card">
+                <h4>Transitive Dependencies</h4>
+                <strong>
+                  {result.transitive_analysis?.scanned_dependencies ?? 0}
+                </strong>
+              </div>
+            </div>
+
+            <h3>Dependency Graph Health</h3>
+
+            {(() => {
+              const graph = result.dependency_graph || {}
+              const metrics = Object.values(graph.metrics || {})
+              const nodes = graph.nodes || {}
+
+              const maximumDepth = metrics.length
+                ? Math.max(...metrics.map(item => item.depth ?? 0))
+                : 0
+
+              const cycles = metrics.filter(item => item.has_cycle).length
+
+              return (
+                <div className="analysis-grid">
+                  <div className="analysis-card">
+                    <h4>Total Graph Nodes</h4>
+                    <strong>{Object.keys(nodes).length}</strong>
+                  </div>
+
+                  <div className="analysis-card">
+                    <h4>Maximum Dependency Depth</h4>
+                    <strong>{maximumDepth}</strong>
+                  </div>
+
+                  <div className="analysis-card">
+                    <h4>Detected Cycles</h4>
+                    <strong>{cycles}</strong>
+                  </div>
+
+                  <div className="analysis-card">
+                    <h4>Unresolved Dependencies</h4>
+                    <strong>{result.unresolved_dependencies?.length ?? 0}</strong>
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
+
                     <div className="top-risks">
-            <h3>Top Risk Dependencies</h3>
+            <h3>Lowest Trust Score Dependencies</h3>
 
             {result.dependencies
               ?.slice()
@@ -221,9 +327,14 @@ function App() {
 
                     <div className="fix-first">
             <h3>Fix First</h3>
+            {!result.dependencies?.some(
+              dependency => (dependency.priority_score ?? 0) > 0
+            ) && (
+              <p>No dependencies currently require remediation.</p>
+            )}
 
             {result.dependencies
-              ?.slice()
+              ?.filter(dependency => (dependency.priority_score ?? 0) > 0)
               .sort(
                 (a, b) =>
                   (b.priority_score ?? 0) -
@@ -300,6 +411,36 @@ function App() {
               >
                 Development
               </button>
+                        </div>
+
+            <div className="dependency-tools">
+              <input
+                type="text"
+                placeholder="Search dependencies..."
+                value={searchTerm}
+                onChange={event => setSearchTerm(event.target.value)}
+              />
+
+              <select
+                value={sortBy}
+                onChange={event => setSortBy(event.target.value)}
+              >
+                <option value="trust_score">Trust Score</option>
+                <option value="total_vulnerabilities">Vulnerability Count</option>
+                <option value="maintenance_score">Maintenance Score</option>
+                <option value="popularity_score">Popularity Score</option>
+                <option value="downloads">Monthly Downloads</option>
+              </select>
+
+              <button
+                onClick={() =>
+                  setSortOrder(current =>
+                    current === 'asc' ? 'desc' : 'asc'
+                  )
+                }
+              >
+                {sortOrder === 'asc' ? 'Ascending ↑' : 'Descending ↓'}
+              </button>
             </div>
           </div>
 
@@ -311,171 +452,188 @@ function App() {
 
           {showDetails && (
             <div className="details">
-              <h2>Detailed Report</h2>
+              <h2>Dependency Inventory</h2>
 
-              {result.dependencies?.map((dependency, index) => (
-                <div className="dependency" key={index}>
-                  <h3>{dependency.name}</h3>
+              {filteredDependencies.length === 0 ? (
+                <p className="empty-state">
+                  No dependencies match your search.
+                </p>
+              ) : (
+                filteredDependencies.map(dependency => (
+                  <div className="dependency" key={dependency.name}>
+                    <button
+                      className="dependency-toggle"
+                      onClick={() => toggleDependency(dependency.name)}
+                      aria-expanded={!!expandedDependencies[dependency.name]}
+                    >
+                      <span>{dependency.name}</span>
 
-                  <p>
-                    <strong>Version:</strong>{' '}
-                    {dependency.version}
-                  </p>
+                      <span>
+                        {dependency.trust_score ?? 'N/A'}/100
+                      </span>
 
-                  <p>
-                    <strong>Type:</strong>{' '}
-                    {dependency.type}
-                  </p>
+                      <span>
+                        {expandedDependencies[dependency.name]
+                          ? '− Hide Details'
+                          : '+ View Details'}
+                      </span>
+                    </button>
 
-                  <p>
-                    <strong>Risk:</strong>{' '}
-                    {dependency.risk}
-                  </p>
+                    {expandedDependencies[dependency.name] && (
+                      <div className="dependency-content">
+                        <p>
+                          <strong>Version:</strong> {dependency.version}
+                        </p>
 
-                  <div className="trust-score">
-                    <strong>Dependency Trust Score:</strong>
-                    <span>
-                      {dependency.trust_score ?? 'N/A'}/100
-                    </span>
-                  </div>
+                        <p>
+                          <strong>Type:</strong> {dependency.type}
+                        </p>
 
-                  <div className="score-breakdown">
+                        <p>
+                          <strong>Risk:</strong> {dependency.risk}
+                        </p>
 
-                    <h4>Trust Score Breakdown</h4>
-
-                    <div className="score-item">
-                      <span>Vulnerability Score</span>
-                      <strong>
-                        {dependency.vulnerability_score ?? 'N/A'}/100
-                      </strong>
-                    </div>
-
-                    <div className="score-item">
-                      <span>Maintenance Score</span>
-                      <strong>
-                        {dependency.maintenance_score ?? 'N/A'}/100
-                      </strong>
-                    </div>
-
-                    <div className="score-item">
-                      <span>Popularity Score</span>
-                      <strong>
-                        {dependency.popularity_score ?? 'N/A'}/100
-                      </strong>
-                    </div>
-
-                    <div className="score-item">
-                      <span>Dependency Health</span>
-                      <strong>
-                        {dependency.dependency_health_score ?? 'N/A'}/100
-                      </strong>
-                    </div>
-
-                    <div className="score-item">
-                      <span>Monthly Downloads</span>
-                      <strong>
-                        {dependency.downloads?.toLocaleString() ?? 'N/A'}
-                      </strong>
-                    </div>
-
-                  </div>
-
-                  {dependency.explanation?.length > 0 && (
-                    <details className="explanation">
-                      <summary>Why this score?</summary>
-
-                      <ul>
-                        {dependency.explanation.map((reason, reasonIndex) => (
-                          <li key={reasonIndex}>
-                            {reason}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-
-                  {dependency.remediation?.length > 0 && (
-                    <details className="remediation">
-                      <summary>Remediation</summary>
-
-                      <div className="remediation-list">
-                        {dependency.remediation.map((item, remediationIndex) => (
-                          <div
-                            className="remediation-item"
-                            key={remediationIndex}
-                          >
-                            <p>
-                              <strong>Vulnerability:</strong>{' '}
-                              {item.vulnerability_id}
-                            </p>
-
-                            <p>
-                              <strong>Severity:</strong>{' '}
-                              {item.severity}
-                            </p>
-
-                            <p>
-                              <strong>Recommended Action:</strong>{' '}
-                              {item.action}
-                            </p>
-
-                            {item.fixed_version && (
-                              <p>
-                                <strong>Fixed Version:</strong>{' '}
-                                {item.fixed_version}
-                              </p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  )}
-
-                  <p>
-                    <strong>Vulnerabilities:</strong>{' '}
-                    {dependency.total_vulnerabilities}
-                  </p>
-                  {dependency.vulnerabilities?.length > 0 && (
-                    <div className="vulnerabilities">
-                      <h4>Vulnerability Details</h4>
-
-                      {dependency.vulnerabilities.map((vulnerability, vulnIndex) => (
-                        <div className="vulnerability" key={vulnIndex}>
-                         <p>
-                            <strong>ID:</strong>{' '}
-                            {vulnerability.id || 'Unknown'}
-                          </p>
-
-                          <p>
-                            <strong>Severity:</strong>{' '}
-                            {vulnerability.severity || 'Unknown'}
-                          </p>
-
-                          <p>
-                            <strong>Summary:</strong>{' '}
-                            {vulnerability.summary || 'No summary available'}
-                          </p>
-
-                          <p>
-                            <strong>Details:</strong>{' '}
-                            {vulnerability.details || 'No details available'}
-                          </p>
-
-                          <p>
-                            <strong>Affected Range:</strong>{' '}
-                            {vulnerability.affected_range?.join(', ') || 'Not available'}
-                          </p>
-
-                          <p>
-                            <strong>Fixed Version:</strong>{' '}
-                            {vulnerability.fixed_version || 'No fixed version available'}
-                          </p>
+                        <div className="trust-score">
+                          <strong>Dependency Trust Score:</strong>
+                          <span>
+                            {dependency.trust_score ?? 'N/A'}/100
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
+
+                        <div className="score-breakdown">
+                          <h4>Trust Score Breakdown</h4>
+
+                          <div className="score-item">
+                            <span>Vulnerability Score</span>
+                            <strong>
+                              {dependency.vulnerability_score ?? 'N/A'}/100
+                            </strong>
+                          </div>
+
+                          <div className="score-item">
+                            <span>Maintenance Score</span>
+                            <strong>
+                              {dependency.maintenance_score ?? 'N/A'}/100
+                            </strong>
+                          </div>
+
+                          <div className="score-item">
+                            <span>Popularity Score</span>
+                            <strong>
+                              {dependency.popularity_score ?? 'N/A'}/100
+                            </strong>
+                          </div>
+
+                          <div className="score-item">
+                            <span>Dependency Health</span>
+                            <strong>
+                              {dependency.dependency_health_score ?? 'N/A'}/100
+                            </strong>
+                          </div>
+
+                          <div className="score-item">
+                            <span>Monthly Downloads</span>
+                            <strong>
+                              {dependency.downloads?.toLocaleString() ?? 'N/A'}
+                            </strong>
+                          </div>
+                        </div>
+
+                        {dependency.explanation?.length > 0 && (
+                          <details className="explanation">
+                            <summary>Why this score?</summary>
+
+                            <ul>
+                              {dependency.explanation.map((reason, index) => (
+                                <li key={index}>{reason}</li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+
+                        {dependency.remediation?.length > 0 && (
+                          <details className="remediation">
+                            <summary>Remediation</summary>
+
+                            <div className="remediation-list">
+                              {dependency.remediation.map((item, index) => (
+                                <div className="remediation-item" key={index}>
+                                  <p>
+                                    <strong>Vulnerability:</strong>{' '}
+                                    {item.vulnerability_id}
+                                  </p>
+
+                                  <p>
+                                    <strong>Severity:</strong>{' '}
+                                    {item.severity}
+                                  </p>
+
+                                  <p>
+                                    <strong>Recommended Action:</strong>{' '}
+                                    {item.action}
+                                  </p>
+
+                                  {item.fixed_version && (
+                                    <p>
+                                      <strong>Fixed Version:</strong>{' '}
+                                      {item.fixed_version}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        )}
+
+                        <p>
+                          <strong>Vulnerabilities:</strong>{' '}
+                          {dependency.total_vulnerabilities ?? 0}
+                        </p>
+
+                        {dependency.vulnerabilities?.length > 0 && (
+                          <div className="vulnerabilities">
+                            <h4>Vulnerability Details</h4>
+
+                            {dependency.vulnerabilities.map((vulnerability, index) => (
+                              <div className="vulnerability" key={index}>
+                                <p>
+                                  <strong>ID:</strong>{' '}
+                                  {vulnerability.id || 'Unknown'}
+                                </p>
+
+                                <p>
+                                  <strong>Severity:</strong>{' '}
+                                  {vulnerability.severity || 'Unknown'}
+                                </p>
+
+                                <p>
+                                  <strong>Summary:</strong>{' '}
+                                  {vulnerability.summary || 'No summary available'}
+                                </p>
+
+                                <p>
+                                  <strong>Details:</strong>{' '}
+                                  {vulnerability.details || 'No details available'}
+                                </p>
+
+                                <p>
+                                  <strong>Affected Range:</strong>{' '}
+                                  {vulnerability.affected_range?.join(', ') || 'Not available'}
+                                </p>
+
+                                <p>
+                                  <strong>Fixed Version:</strong>{' '}
+                                  {vulnerability.fixed_version || 'No fixed version available'}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>
