@@ -87,14 +87,67 @@ async def get_package_version(package_name, version_spec):
         {}
     )
 
-    package_version = versions.get(
-        resolved_version
-    )
+    package_version = versions.get(resolved_version)
 
-    if package_version is None:
+    if not package_version:
         return None, None
 
-    return package_version, resolved_version
+    npm_time = package.get("time", {})
+    
+    maintainers = (
+        package.get("maintainers")
+        or package_version.get("maintainers")
+        or []
+    )
+    repository = (
+        package_version.get("repository")
+        or package.get("repository")
+    )
+
+    release_history = []
+
+    for version, published_at in npm_time.items():
+        if version in {"created", "modified"}:
+            continue
+
+        if not isinstance(published_at, str):
+            continue
+
+        try:
+            parsed_version = Version(version)
+
+            if parsed_version.prerelease:
+                continue
+
+            release_history.append({
+                "version": version,
+                "published_at": published_at
+            })
+
+        except ValueError:
+            continue
+
+    release_history.sort(
+        key=lambda release: release["published_at"]
+    )
+
+    normalized_package = {
+        **package_version,
+        "repository": repository,
+        "maintainers": maintainers,
+        "time": {
+            "created": npm_time.get("created"),
+            "modified": npm_time.get("modified"),
+            "releases": release_history
+        },
+        "maintenance_metadata": {
+            "repository_available": bool(repository),
+            "maintainers_available": bool(maintainers),
+            "release_history_available": bool(release_history)
+        }
+    }
+
+    return normalized_package, resolved_version
 
 async def get_downloads(package_name):
     import urllib.parse

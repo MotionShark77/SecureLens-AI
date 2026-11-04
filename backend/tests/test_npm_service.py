@@ -173,6 +173,20 @@ async def test_get_package_version_success(monkeypatch):
             "dist-tags": {
                 "latest": "4.17.21"
             },
+            "repository": {
+                "type": "git",
+                "url": "https://github.com/lodash/lodash"
+            },
+            "maintainers": [
+                {"name": "lodash"}
+            ],
+            "time": {
+                "created": "2024-01-01T10:00:00.000Z",
+                "modified": "2026-10-20T10:00:00.000Z",
+                "4.17.20": "2026-09-01T10:00:00.000Z",
+                "4.17.21": "2026-10-20T10:00:00.000Z",
+                "4.18.0-beta.1": "2026-10-25T10:00:00.000Z"
+            },
             "versions": {
                 "4.17.20": {
                     "name": "lodash",
@@ -198,6 +212,15 @@ async def test_get_package_version_success(monkeypatch):
     assert resolved_version == "4.17.21"
     assert package["name"] == "lodash"
     assert package["version"] == "4.17.21"
+    assert package["repository"]["url"] == "https://github.com/lodash/lodash"
+    assert len(package["maintainers"]) == 1
+    assert package["time"]["modified"] == "2026-10-20T10:00:00.000Z"
+    assert package["maintenance_metadata"]["repository_available"] is True
+    assert package["maintenance_metadata"]["maintainers_available"] is True
+    assert package["maintenance_metadata"]["release_history_available"] is True
+
+    assert len(package["time"]["releases"]) == 2
+    assert package["time"]["releases"][-1]["version"] == "4.17.21"
 
 @pytest.mark.asyncio
 async def test_get_package_version_not_found(monkeypatch):
