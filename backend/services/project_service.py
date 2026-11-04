@@ -53,11 +53,31 @@ def calculate_project_score(dependencies):
     evidence_scores = []
 
     for dependency in successful_dependencies:
-        available_weight = sum(
-            weight
-            for field, weight in component_weights.items()
-            if dependency.get(field) is not None
-        )
+        available_weight = 0
+
+        for field, weight in component_weights.items():
+            if dependency.get(field) is None:
+                continue
+
+            if field == "maintenance_score":
+                completeness = dependency.get(
+                    "maintenance_evidence_completeness"
+                )
+
+                if completeness is None:
+                    continue
+
+                completeness = max(
+                    0,
+                    min(float(completeness), 100)
+                )
+
+                available_weight += (
+                    weight * completeness / 100
+                )
+
+            else:
+                available_weight += weight
 
         evidence_scores.append(available_weight)
 

@@ -2,6 +2,7 @@ import httpx
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 from packaging.requirements import Requirement
+from datetime import datetime, timezone
 
 async def get_package(package_name):
     url = f"https://pypi.org/pypi/{package_name}/json"
@@ -114,17 +115,67 @@ async def get_package_version(
         []
     )
 
-    release_dates = [
-        item.get("upload_time_iso_8601")
-        or item.get("upload_time")
-        for item in release_files
-        if item.get("upload_time_iso_8601")
-        or item.get("upload_time")
-    ]
+    release_history = []
 
-    if release_dates:
-        normalized_package["time"]["modified"] = max(
-            release_dates
+    for release_version, release_files in releases.items():
+        try:
+            parsed_version = Version(release_version)
+
+            if parsed_version.is_prerelease:
+                continue
+
+        except Exception:
+            continue
+
+        published_dates = []
+
+        for item in release_files:
+            published_at = (
+                item.get("upload_time_iso_8601")
+                or item.get("upload_time")
+            )
+
+            if not published_at:
+                continue
+
+            try:
+                published_date = datetime.fromisoformat(
+                    published_at.replace("Z", "+00:00")
+                )
+
+                if published_date.tzinfo is None:
+                    published_date = published_date.replace(
+                        tzinfo=timezone.utc
+                    )
+
+                published_dates.append(published_date)
+
+            except (ValueError, TypeError):
+                continue
+
+        if published_dates:
+            latest_date = max(published_dates)
+
+            release_history.append({
+                "version": release_version,
+                "published_at": latest_date.isoformat().replace(
+                    "+00:00", "Z"
+                )
+            })
+
+    release_history.sort(
+        key=lambda release: datetime.fromisoformat(
+            release["published_at"].replace("Z", "+00:00")
+        )
+    )
+
+    normalized_package["time"] = {
+        "releases": release_history
+    }
+
+    if release_history:
+        normalized_package["time"]["modified"] = (
+            release_history[-1]["published_at"]
         )
 
     author = info.get("author") or info.get("maintainer")
@@ -133,6 +184,12 @@ async def get_package_version(
         normalized_package["maintainers"] = [
             {"name": author}
         ]
+
+    normalized_package["maintenance_metadata"] = {
+        "repository_available": isinstance(info, dict),
+        "maintainers_available": isinstance(info, dict),
+        "release_history_available": isinstance(releases, dict)
+    }
 
     return normalized_package, resolved_version
 

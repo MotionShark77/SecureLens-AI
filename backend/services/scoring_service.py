@@ -1,43 +1,109 @@
 import math
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
 
 def calculate_maintenance_score(package):
     score = 0
+    metadata = package.get("maintenance_metadata", {})
 
-    if package.get("repository"):
-        score += 30
+    repository = package.get("repository")
+    maintainers = (
+        package.get("maintainers")
+        or package.get("developers")
+        or []
+    )
 
-    if package.get("maintainers"):
-        score += 30
+    if repository:
+        score += 15
+
+    if maintainers:
+        score += 15
 
     time_data = package.get("time", {})
-    modified = time_data.get("modified")
+    releases = time_data.get("releases", [])
 
-    if modified:
+    valid_releases = []
+
+    for release in releases:
+        published_at = release.get("published_at")
+
+        if not published_at:
+            continue
+
         try:
-            modified_date = datetime.fromisoformat(
-                modified.replace("Z", "+00:00")
+            published_date = datetime.fromisoformat(
+                published_at.replace("Z", "+00:00")
             )
 
-            now = datetime.now(timezone.utc)
+            if published_date.tzinfo is None:
+                published_date = published_date.replace(
+                    tzinfo=timezone.utc
+                )
 
-            days_since_modified = (
-                now - modified_date
-            ).days
-
-            if days_since_modified <= 180:
-                score += 40
-            elif days_since_modified <= 365:
-                score += 25
-            elif days_since_modified <= 730:
-                score += 10
+            valid_releases.append(published_date)
 
         except (ValueError, TypeError):
-            pass
+            continue
+
+    now = datetime.now(timezone.utc)
+
+    if valid_releases:
+        latest_release = max(valid_releases)
+        days_since_release = (now - latest_release).days
+
+        if days_since_release < 0:
+            recency_score = 0
+        elif days_since_release <= 30:
+            recency_score = 40
+        elif days_since_release <= 90:
+            recency_score = 35
+        elif days_since_release <= 180:
+            recency_score = 25
+        elif days_since_release <= 365:
+            recency_score = 15
+        elif days_since_release <= 730:
+            recency_score = 5
+        else:
+            recency_score = 0
+
+        score += recency_score
+
+        twelve_months_ago = now - timedelta(days=365)
+
+        recent_releases = [
+            release_date
+            for release_date in valid_releases
+            if twelve_months_ago <= release_date <= now
+        ]
+
+        release_count = len(set(recent_releases))
+
+        if release_count >= 6:
+            score += 30
+        elif release_count >= 4:
+            score += 25
+        elif release_count >= 2:
+            score += 15
+        elif release_count == 1:
+            score += 5
 
     return min(score, 100)
 
+def calculate_maintenance_evidence_completeness(package):
+    metadata = package.get("maintenance_metadata", {})
+
+    weights = {
+        "repository_available": 15,
+        "maintainers_available": 15,
+        "release_history_available": 70
+    }
+
+    available_weight = sum(
+        weight
+        for field, weight in weights.items()
+        if isinstance(metadata.get(field), bool)
+    )
+
+    return round(available_weight, 2)
 
 def calculate_popularity_score(downloads):
     if downloads is None:

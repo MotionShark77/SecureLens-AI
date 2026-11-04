@@ -141,9 +141,11 @@ async def get_package_version(package_name, version_spec):
             "releases": release_history
         },
         "maintenance_metadata": {
-            "repository_available": bool(repository),
-            "maintainers_available": bool(maintainers),
-            "release_history_available": bool(release_history)
+            "repository_available": True,
+            "maintainers_available": True,
+            "release_history_available": isinstance(
+                npm_time, dict
+            )
         }
     }
 

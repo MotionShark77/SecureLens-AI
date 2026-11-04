@@ -9,7 +9,8 @@ from services.scoring_service import (
     calculate_popularity_score,
     calculate_dependency_health_score,
     generate_explanation,
-    calculate_script_security_score
+    calculate_script_security_score,
+    calculate_maintenance_evidence_completeness,
 )
 from services.remediation_service import generate_remediation
 from services.script_security_service import analyze_scripts
@@ -143,6 +144,9 @@ async def _scan_direct_dependencies(
         risk = _get_risk(counts)
 
         maintenance_score = calculate_maintenance_score(package)
+        maintenance_evidence_completeness = (
+            calculate_maintenance_evidence_completeness(package)
+        )
 
         try:
             downloads = await get_downloads_for_ecosystem(
@@ -192,13 +196,18 @@ async def _scan_direct_dependencies(
             package_metadata
         )
 
+        has_maintainers = bool(
+            package.get("maintainers")
+            or package.get("developers")
+        )
+
         trust_score = calculate_trust_score(
             counts["critical"],
             counts["high"],
             counts["moderate"],
             counts["low"],
             bool(package.get("repository")),
-            bool(package.get("maintainers")),
+            has_maintainers,
             maintenance_score,
             popularity_score,
             dependency_health_score
@@ -222,12 +231,15 @@ async def _scan_direct_dependencies(
             "version": version,
             "resolved_version": resolved_version,
             "has_repository": bool(package.get("repository")),
-            "has_maintainers": bool(package.get("maintainers")),
+            "has_maintainers": has_maintainers,
             "risk": risk,
             "trust_score": trust_score["trust_score"],
             "trust_risk": trust_score["risk"],
             "vulnerability_score": trust_score["vulnerability_score"],
             "maintenance_score": trust_score["maintenance_score"],
+            "maintenance_evidence_completeness": (
+                maintenance_evidence_completeness
+            ),
             "popularity_score": trust_score["popularity_score"],
             "dependency_health_score": trust_score[
                 "dependency_health_score"

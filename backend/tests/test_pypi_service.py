@@ -186,7 +186,7 @@ async def test_get_package_version_extracts_release_timestamp(
 
     assert version == "2.32.0"
     assert package["time"]["modified"] == (
-        "2025-01-15T10:30:00.000Z"
+        "2025-01-15T10:30:00Z"
     )
 
 @pytest.mark.asyncio
@@ -220,7 +220,9 @@ async def test_get_package_version_handles_missing_release_timestamp(
     )
 
     assert version == "2.32.0"
-    assert package["time"] == {}
+    assert package["time"] == {
+        "releases": []
+    }
 
 @pytest.mark.asyncio
 async def test_get_downloads_success(monkeypatch):

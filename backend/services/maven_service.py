@@ -1,6 +1,7 @@
 import httpx
 import re
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 
 MAVEN_SEARCH_URL = "https://search.maven.org/solrsearch/select"
 
@@ -703,6 +704,83 @@ async def _get_maven_versions(group_id, artifact_id):
         if element.text and element.text.strip()
     ]
 
+async def _get_maven_release_history(group_id, artifact_id):
+    releases = []
+    start = 0
+    rows = 2000
+
+    params = {
+        "q": f'g:"{group_id}" AND a:"{artifact_id}"',
+        "core": "gav",
+        "rows": rows,
+        "start": start,
+        "wt": "json",
+        "fl": "g,a,v,timestamp",
+        "sort": "timestamp asc"
+    }
+
+    async with httpx.AsyncClient(
+        trust_env=False,
+        timeout=15.0
+    ) as client:
+        response = await client.get(
+            MAVEN_SEARCH_URL,
+            params=params
+        )
+
+    response.raise_for_status()
+    data = response.json()
+
+    if not isinstance(data, dict):
+        return [], False
+
+    response_data = data.get("response")
+
+    if not isinstance(response_data, dict):
+        return [], False
+
+    docs = response_data.get("docs")
+
+    if not isinstance(docs, list):
+        return [], False
+
+    seen_versions = set()
+
+    for item in docs:
+        version = item.get("v")
+        timestamp = item.get("timestamp")
+
+        if not version or not timestamp:
+            continue
+
+        if not _is_stable_version(version):
+            continue
+
+        try:
+            published_date = datetime.fromtimestamp(
+                int(timestamp) / 1000,
+                tz=timezone.utc
+            )
+        except (ValueError, TypeError, OSError):
+            continue
+
+        if version in seen_versions:
+            continue
+
+        seen_versions.add(version)
+
+        releases.append({
+            "version": version,
+            "published_at": published_date.isoformat(
+                timespec="seconds"
+            ).replace("+00:00", "Z")
+        })
+
+    releases.sort(
+        key=lambda release: release["published_at"]
+    )
+
+    return releases, True
 
 async def get_package_version(package_name, version_spec):
     if ":" not in package_name:
@@ -763,6 +841,8 @@ async def get_package_version(package_name, version_spec):
         "developers": [],
         "organization": None
     }
+    pom_metadata_available = False
+    release_history = []
 
     async with httpx.AsyncClient(
         trust_env=False,
@@ -794,6 +874,7 @@ async def get_package_version(package_name, version_spec):
             pom_metadata = _parse_pom_metadata(
                 pom_content
             )
+            pom_metadata_available = True
 
             try:
                 root = ET.fromstring(pom_content)
@@ -810,20 +891,50 @@ async def get_package_version(package_name, version_spec):
             except ET.ParseError:
                 dependency_metadata_available = False
 
+    release_history = []
+    release_history_available = False
+
+    try:
+        (
+            release_history,
+            release_history_available
+        ) = await _get_maven_release_history(
+            group_id,
+            artifact_id
+        )
+    except Exception:
+        release_history_available = False
+
+    developers = pom_metadata["developers"]
+
     package = {
         "name": package_name,
         "version": resolved_version,
         "description": description,
         "repository": pom_metadata["repository"],
-        "developers": pom_metadata["developers"],
+        "developers": developers,
         "organization": pom_metadata["organization"],
-        "maintainers": [],
+        "maintainers": developers,
         "dependencies": dependencies,
         "unresolved_dependencies": unresolved_dependencies,
         "dependency_metadata_available": dependency_metadata_available,
         "deprecated": False,
-        "time": {}
+        "time": {
+            "releases": release_history
+        },
+        "maintenance_metadata": {
+            "repository_available": pom_metadata_available,
+            "maintainers_available": pom_metadata_available,
+            "release_history_available": release_history_available
+        }
     }
+
+    if release_history:
+        package["time"]["modified"] = (
+            release_history[-1]["published_at"]
+        )
+
+    return package, resolved_version
 
     return package, resolved_version
 async def get_downloads(package_name):

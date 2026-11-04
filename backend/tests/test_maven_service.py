@@ -7,7 +7,7 @@ from services.maven_service import (
     _get_maven_versions
 )
 from unittest.mock import AsyncMock
-
+from services.maven_service import _get_maven_release_history
 
 
 @pytest.mark.asyncio
@@ -906,3 +906,95 @@ async def test_maven_package_version_resolves_imported_bom(monkeypatch):
         "org.example:managed-library": "4.2.0"
     }
     assert package["unresolved_dependencies"] == []
+
+@pytest.mark.asyncio
+async def test_get_maven_release_history(monkeypatch):
+    class MockResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "response": {
+                    "docs": [
+                        {
+                            "v": "1.0.0",
+                            "timestamp": 1700000000000
+                        },
+                        {
+                            "v": "2.0.0",
+                            "timestamp": 1800000000000
+                        },
+                        {
+                            "v": "3.0.0-beta",
+                            "timestamp": 1850000000000
+                        },
+                        {
+                            "v": "invalid-date",
+                            "timestamp": None
+                        }
+                    ]
+                }
+            }
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            assert url == MAVEN_SEARCH_URL
+            return MockResponse()
+
+    from services.maven_service import MAVEN_SEARCH_URL
+
+    monkeypatch.setattr(
+        "services.maven_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    releases, available = await _get_maven_release_history(
+        "org.example",
+        "library-a"
+    )
+
+    assert available is True
+    assert len(releases) == 2
+    assert releases[0]["version"] == "1.0.0"
+    assert releases[1]["version"] == "2.0.0"
+    assert releases[0]["published_at"].endswith("Z")
+    assert releases[1]["published_at"].endswith("Z")
+
+
+@pytest.mark.asyncio
+async def test_get_maven_release_history_api_failure(monkeypatch):
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            raise httpx.ConnectError("Connection failed")
+
+    import httpx
+
+    monkeypatch.setattr(
+        "services.maven_service.httpx.AsyncClient",
+        MockClient
+    )
+
+    with pytest.raises(httpx.ConnectError):
+        await _get_maven_release_history(
+            "org.example",
+            "library-a"
+        )
