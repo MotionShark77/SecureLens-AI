@@ -359,99 +359,109 @@ async def scan_package_for_ecosystem(
 ):
     ecosystem = ecosystem.lower()
 
+    if ecosystem not in {"npm", "pypi", "maven"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported ecosystem: {ecosystem}"
+        )
+
     try:
         package = await get_package_for_ecosystem(
             ecosystem,
             package_name
         )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc)
+
+        if package is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Package not found"
+            )
+
+        if ecosystem == "npm":
+            version = package.get("dist-tags", {}).get("latest")
+            name = package.get("name")
+            description = package.get("description")
+
+        elif ecosystem == "pypi":
+            info = package.get("info", {})
+            version = info.get("version")
+            name = info.get("name")
+            description = info.get("summary")
+
+        else:
+            version = package.get("version")
+            name = package.get("name")
+            description = package.get("description")
+
+        if not version:
+            raise HTTPException(
+                status_code=404,
+                detail="Package version could not be determined"
+            )
+
+        results = await scan_dependencies(
+            {package_name: version},
+            ecosystem=ecosystem
         )
 
-    if package is None:
+        if not results:
+            raise HTTPException(
+                status_code=404,
+                detail="Package analysis failed"
+            )
+
+        result = results[0]
+
+        if result.get("error"):
+            raise HTTPException(
+                status_code=502,
+                detail=result["error"]
+            )
+
+        return {
+            "package": {
+                "name": name,
+                "ecosystem": ecosystem,
+                "version": result.get("resolved_version"),
+                "description": description
+            },
+            "security": {
+                "risk": result.get("risk"),
+                "trust_risk": result.get("trust_risk"),
+                "trust_score": result.get("trust_score"),
+                "total_vulnerabilities": result.get(
+                    "total_vulnerabilities", 0
+                ),
+                "critical": result.get("critical", 0),
+                "high": result.get("high", 0),
+                "moderate": result.get("moderate", 0),
+                "low": result.get("low", 0),
+                "unknown": result.get("unknown", 0)
+            },
+            "scores": {
+                "vulnerability": result.get("vulnerability_score"),
+                "maintenance": result.get("maintenance_score"),
+                "popularity": result.get("popularity_score"),
+                "dependency_health": result.get(
+                    "dependency_health_score"
+                )
+            },
+            "maintenance_evidence_completeness": result.get(
+                "maintenance_evidence_completeness"
+            ),
+            "explanation": result.get("explanation", []),
+            "remediation": result.get("remediation", []),
+            "script_security": result.get("script_security"),
+            "vulnerabilities": result.get("vulnerabilities", [])
+        }
+
+    except HTTPException:
+        raise
+    except Exception as exc:
         raise HTTPException(
-            status_code=404,
-            detail="Package not found"
+            status_code=502,
+            detail=f"Package analysis failed: {str(exc)}"
         )
-
-    version = package.get("version")
-
-    if ecosystem == "npm":
-        version = package.get("dist-tags", {}).get("latest")
-    elif ecosystem == "pypi":
-        version = package.get("info", {}).get("version")
-    else:
-        version = package.get("version")
-
-    if not version:
-        raise HTTPException(
-            status_code=404,
-            detail="Package version could not be determined"
-        )
-
-    vulnerabilities = await get_vulnerabilities(
-        package_name,
-        version,
-        ecosystem
-    )
-
-    result = analyze_package(package, version)
-    if ecosystem == "pypi":
-        info = package.get("info", {})
-        result["name"] = info.get("name")
-        result["description"] = info.get("summary")
-
-    critical = 0
-    high = 0
-    moderate = 0
-    low = 0
-
-    for vuln in vulnerabilities:
-        severity = vuln.get("severity", "").lower()
-
-        if severity == "critical":
-            critical += 1
-        elif severity == "high":
-            high += 1
-        elif severity in ["moderate", "medium"]:
-            moderate += 1
-        elif severity == "low":
-            low += 1
-
-    total = len(vulnerabilities)
-
-    if critical > 0:
-        risk = "critical"
-    elif high > 0:
-        risk = "high"
-    elif moderate > 0:
-        risk = "moderate"
-    elif low > 0:
-        risk = "low"
-    else:
-        risk = "safe"
-
-    return {
-        "package": {
-            "name": result.get("name"),
-            "ecosystem": ecosystem,
-            "version": result.get("version"),
-            "description": result.get("description")
-        },
-        "security": {
-            "risk": risk,
-            "total_vulnerabilities": total,
-            "critical": critical,
-            "high": high,
-            "moderate": moderate,
-            "low": low
-        },
-        "vulnerabilities": vulnerabilities
-    }
-
-
 
 @app.post("/scan-project")
 async def scan_project(data: dict):

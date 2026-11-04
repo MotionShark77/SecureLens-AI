@@ -340,32 +340,38 @@ def test_scan_package_for_ecosystem_pypi(monkeypatch):
             }
         }
 
-    async def mock_get_vulnerabilities(name, version, ecosystem):
-        assert name == "requests"
-        assert version == "2.34.2"
+    async def mock_scan_dependencies(dependencies, ecosystem):
+        assert dependencies == {"requests": "2.34.2"}
         assert ecosystem == "pypi"
-        return [
-            {"id": "TEST-001", "severity": "high"}
-        ]
 
-    def mock_analyze_package(package, version):
-        return {
-            "name": "requests",
-            "version": version,
-            "description": None
-        }
+        return [{
+            "resolved_version": "2.34.2",
+            "risk": "high",
+            "trust_risk": "medium",
+            "trust_score": 75,
+            "total_vulnerabilities": 1,
+            "critical": 0,
+            "high": 1,
+            "moderate": 0,
+            "low": 0,
+            "unknown": 0,
+            "vulnerability_score": 60,
+            "maintenance_score": 80,
+            "popularity_score": 90,
+            "dependency_health_score": 100,
+            "maintenance_evidence_completeness": 100,
+            "vulnerabilities": [
+                {"id": "TEST-001", "severity": "high"}
+            ]
+        }]
 
     monkeypatch.setattr(
         "main.get_package_for_ecosystem",
         mock_get_package
     )
     monkeypatch.setattr(
-        "main.get_vulnerabilities",
-        mock_get_vulnerabilities
-    )
-    monkeypatch.setattr(
-        "main.analyze_package",
-        mock_analyze_package
+        "main.scan_dependencies",
+        mock_scan_dependencies
     )
 
     response = client.get("/scan/ecosystem/pypi/requests")
@@ -387,32 +393,40 @@ def test_scan_package_for_ecosystem_maven(monkeypatch):
             "description": "Apache Commons Lang"
         }
 
-    async def mock_get_vulnerabilities(name, version, ecosystem):
-        assert name == "org.apache.commons:commons-lang3"
-        assert version == "3.21.0"
-        assert ecosystem == "maven"
-        return [
-            {"id": "TEST-002", "severity": "moderate"}
-        ]
-
-    def mock_analyze_package(package, version):
-        return {
-            "name": package["name"],
-            "version": version,
-            "description": package["description"]
+    async def mock_scan_dependencies(dependencies, ecosystem):
+        assert dependencies == {
+            "org.apache.commons:commons-lang3": "3.21.0"
         }
+        assert ecosystem == "maven"
+
+        return [{
+            "resolved_version": "3.21.0",
+            "risk": "moderate",
+            "trust_risk": "low",
+            "trust_score": 85,
+            "total_vulnerabilities": 1,
+            "critical": 0,
+            "high": 0,
+            "moderate": 1,
+            "low": 0,
+            "unknown": 0,
+            "vulnerability_score": 80,
+            "maintenance_score": 90,
+            "popularity_score": 85,
+            "dependency_health_score": 100,
+            "maintenance_evidence_completeness": 100,
+            "vulnerabilities": [
+                {"id": "TEST-002", "severity": "moderate"}
+            ]
+        }]
 
     monkeypatch.setattr(
         "main.get_package_for_ecosystem",
         mock_get_package
     )
     monkeypatch.setattr(
-        "main.get_vulnerabilities",
-        mock_get_vulnerabilities
-    )
-    monkeypatch.setattr(
-        "main.analyze_package",
-        mock_analyze_package
+        "main.scan_dependencies",
+        mock_scan_dependencies
     )
 
     response = client.get(
