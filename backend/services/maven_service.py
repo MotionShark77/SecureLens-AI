@@ -923,9 +923,9 @@ async def get_package_version(package_name, version_spec):
             "releases": release_history
         },
         "maintenance_metadata": {
-            "repository_available": pom_metadata_available,
-            "maintainers_available": pom_metadata_available,
-            "release_history_available": release_history_available
+            "repository_available": bool(pom_metadata["repository"]),
+            "maintainers_available": bool(developers),
+            "release_history_available": bool(release_history)
         }
     }
 
@@ -936,7 +936,6 @@ async def get_package_version(package_name, version_spec):
 
     return package, resolved_version
 
-    return package, resolved_version
 async def get_downloads(package_name):
     return None
 

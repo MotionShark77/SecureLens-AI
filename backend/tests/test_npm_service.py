@@ -223,6 +223,87 @@ async def test_get_package_version_success(monkeypatch):
     assert package["time"]["releases"][-1]["version"] == "4.17.21"
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "repository,maintainers,time,expected",
+    [
+        (
+            None,
+            [{"name": "lodash"}],
+            {
+                "created": "2024-01-01T10:00:00.000Z",
+                "modified": "2026-10-20T10:00:00.000Z",
+                "4.17.21": "2026-10-20T10:00:00.000Z"
+            },
+            {
+                "repository_available": False,
+                "maintainers_available": True,
+                "release_history_available": True
+            }
+        ),
+        (
+            {"type": "git", "url": "https://github.com/lodash/lodash"},
+            [],
+            {
+                "created": "2024-01-01T10:00:00.000Z",
+                "modified": "2026-10-20T10:00:00.000Z",
+                "4.17.21": "2026-10-20T10:00:00.000Z"
+            },
+            {
+                "repository_available": True,
+                "maintainers_available": False,
+                "release_history_available": True
+            }
+        ),
+        (
+            {"type": "git", "url": "https://github.com/lodash/lodash"},
+            [{"name": "lodash"}],
+            {
+                "created": "2024-01-01T10:00:00.000Z",
+                "modified": "2026-10-20T10:00:00.000Z"
+            },
+            {
+                "repository_available": True,
+                "maintainers_available": True,
+                "release_history_available": False
+            }
+        )
+    ]
+)
+async def test_maintenance_metadata_availability(
+    monkeypatch,
+    repository,
+    maintainers,
+    time,
+    expected
+):
+    async def mock_get_package(package_name):
+        return {
+            "dist-tags": {"latest": "4.17.21"},
+            "repository": repository,
+            "maintainers": maintainers,
+            "time": time,
+            "versions": {
+                "4.17.21": {
+                    "name": "lodash",
+                    "version": "4.17.21"
+                }
+            }
+        }
+
+    monkeypatch.setattr(
+        "services.npm_service.get_package",
+        mock_get_package
+    )
+
+    package, resolved_version = await get_package_version(
+        "lodash",
+        "latest"
+    )
+
+    assert resolved_version == "4.17.21"
+    assert package["maintenance_metadata"] == expected
+
+@pytest.mark.asyncio
 async def test_get_package_version_not_found(monkeypatch):
     async def mock_get_package(package_name):
         return None

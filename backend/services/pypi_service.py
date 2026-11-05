@@ -104,7 +104,7 @@ async def get_package_version(
         "time": {},
         "dependencies": declared_dependencies,
         "dependency_metadata_available": dependency_metadata_available,
-        "deprecated": False
+        "deprecated": None
     }
 
     release_files = package.get(
@@ -178,19 +178,11 @@ async def get_package_version(
             release_history[-1]["published_at"]
         )
 
-    author = info.get("author") or info.get("maintainer")
-
-    if author:
-        normalized_package["maintainers"] = [
-            {"name": author}
-        ]
-
     normalized_package["maintenance_metadata"] = {
-        "repository_available": isinstance(info, dict),
-        "maintainers_available": isinstance(info, dict),
-        "release_history_available": isinstance(releases, dict)
+        "repository_available": bool(repository),
+        "maintainers_available": False,
+        "release_history_available": bool(release_history)
     }
-
     return normalized_package, resolved_version
 
 async def get_downloads(package_name):

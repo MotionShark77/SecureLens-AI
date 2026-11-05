@@ -49,7 +49,14 @@ async def test_get_package_version_success(monkeypatch):
         "https://github.com/psf/requests"
     )
 
-    assert len(package["maintainers"]) == 1
+    assert package["maintainers"] == []
+    assert package["deprecated"] is None
+
+    assert package["maintenance_metadata"] == {
+        "repository_available": True,
+        "maintainers_available": False,
+        "release_history_available": False
+    }
 
     assert "urllib3" in package["dependencies"]
     assert "certifi" in package["dependencies"]
