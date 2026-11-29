@@ -1274,3 +1274,31 @@ def test_upload_package_applies_graph_penalties(monkeypatch):
 
     assert dependency["dependency_health_score"] == 75
     assert dependency["trust_score"] < 100
+
+
+def test_upload_pom_rejects_xxe_dtd():
+    xxe_pom = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE foo [
+  <!ENTITY xxe SYSTEM "file:///etc/passwd">
+]>
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>&xxe;</artifactId>
+  <version>1.0.0</version>
+</project>
+"""
+
+    response = client.post(
+        "/upload-package",
+        files={
+            "file": (
+                "pom.xml",
+                xxe_pom,
+                "application/xml"
+            )
+        }
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid Maven POM XML"

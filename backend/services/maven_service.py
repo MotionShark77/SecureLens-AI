@@ -1,6 +1,7 @@
 import httpx
 import re
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
+from defusedxml.common import DefusedXmlException
 from datetime import datetime, timezone
 
 MAVEN_SEARCH_URL = "https://search.maven.org/solrsearch/select"
@@ -34,7 +35,7 @@ def _parse_pom_dependencies(pom_content, inherited_versions=None):
     inherited_versions = inherited_versions or {}
     try:
         root = ET.fromstring(pom_content)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return {}
 
     if root.tag.startswith("{"):
@@ -205,7 +206,7 @@ def _parse_pom_dependencies(pom_content, inherited_versions=None):
 def _parse_pom_metadata(pom_content):
     try:
         root = ET.fromstring(pom_content)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return {
             "repository": None,
             "developers": [],
@@ -303,7 +304,7 @@ async def _fetch_parent_pom(group_id, artifact_id, version):
 
             try:
                 ET.fromstring(response.text)
-            except ET.ParseError:
+            except (ET.ParseError, DefusedXmlException):
                 return None
 
             return response.text
@@ -318,7 +319,7 @@ async def _resolve_parent_dependencies(pom_content, visited=None):
 
     try:
         root = ET.fromstring(pom_content)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return {}
 
     if root.tag.startswith("{"):
@@ -358,7 +359,7 @@ async def _resolve_parent_dependencies(pom_content, visited=None):
 
     try:
         parent_root = ET.fromstring(parent_content)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return {}
 
     parent_namespace = (
@@ -457,7 +458,7 @@ async def _resolve_imported_boms(pom_content, visited=None):
 
     try:
         root = ET.fromstring(pom_content)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return {}
 
     namespace = (
@@ -574,7 +575,7 @@ async def _resolve_imported_boms(pom_content, visited=None):
 
         try:
             bom_root = ET.fromstring(bom_content)
-        except ET.ParseError:
+        except (ET.ParseError, DefusedXmlException):
             continue
 
         bom_namespace = (
@@ -681,7 +682,7 @@ async def _get_maven_versions(group_id, artifact_id):
 
     try:
         root = ET.fromstring(response.text)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return []
 
     namespace = ""
@@ -888,7 +889,7 @@ async def get_package_version(package_name, version_spec):
                     f"{namespace}description",
                     default=""
                 )
-            except ET.ParseError:
+            except (ET.ParseError, DefusedXmlException):
                 dependency_metadata_available = False
 
     release_history = []
@@ -947,7 +948,7 @@ def _get_unresolved_pom_dependencies(
 
     try:
         root = ET.fromstring(pom_content)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return []
 
     if root.tag.startswith("{"):
