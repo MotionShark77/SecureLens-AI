@@ -97,13 +97,12 @@ function App() {
 
       <h2>Software Supply Chain Dependency Security Analyzer</h2>
 
-      <PackageScanner />
-
       <h3>Scan Your Project</h3>
 
       <p>
         Upload your project configuration file to scan dependencies for known vulnerabilities.
-        Supported formats: `package.json`, `requirements.txt`, and `pom.xml`.
+        Supported formats: <code>package.json</code>, <code>requirements.txt</code>, and{' '}
+        <code>pom.xml</code>.
       </p>
 
       <input
@@ -761,6 +760,8 @@ function App() {
           )}
         </div>
       )}
+
+      <PackageScanner />
     </div>
   )
 }
