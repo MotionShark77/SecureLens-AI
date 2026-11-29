@@ -265,3 +265,22 @@ def test_maintenance_score_with_invalid_release_date():
     }
 
     assert calculate_maintenance_score(package) == 30
+
+
+def test_trust_score_weights_and_no_double_penalty():
+    result = calculate_trust_score(
+        critical=1,
+        high=0,
+        moderate=0,
+        low=0,
+        has_repository=False,
+        has_maintainers=False,
+        maintenance_score=80,
+        popularity_score=50,
+        dependency_health_score=60
+    )
+
+    assert result["vulnerability_score"] == 70
+    assert result["maintenance_score"] == 80
+    assert result["trust_score"] == 69.0
+    assert result["risk"] == "moderate"

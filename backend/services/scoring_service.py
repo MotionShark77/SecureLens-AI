@@ -197,22 +197,10 @@ def calculate_trust_score(
         low
     )
 
-    if not has_repository:
-        maintenance_score = max(
-            0,
-            maintenance_score - 10
-        )
-
-    if not has_maintainers:
-        maintenance_score = max(
-            0,
-            maintenance_score - 10
-        )
-
     available_components = [
-        (vulnerability_score, 0.40),
+        (vulnerability_score, 0.50),
         (maintenance_score, 0.25),
-        (popularity_score, 0.20),
+        (popularity_score, 0.10),
         (dependency_health_score, 0.15)
     ]
 
