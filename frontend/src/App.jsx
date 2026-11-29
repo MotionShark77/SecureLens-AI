@@ -234,6 +234,83 @@ function App() {
                 </div>
               )
             })()}
+
+            {(() => {
+              const vulnerableTransitive = (
+                result.transitive_analysis?.dependencies || []
+              ).filter(dep => (dep.total_vulnerabilities ?? 0) > 0)
+
+              return (
+                <details className="transitive-vulnerabilities">
+                  <summary>
+                    Transitive Vulnerabilities ({vulnerableTransitive.length}{' '}
+                    vulnerable package{vulnerableTransitive.length === 1 ? '' : 's'})
+                  </summary>
+
+                  {vulnerableTransitive.length === 0 ? (
+                    <p className="transitive-empty">
+                      No vulnerable transitive dependencies detected.
+                    </p>
+                  ) : (
+                    <div className="transitive-list">
+                      {vulnerableTransitive.map((dep, index) => (
+                        <div
+                          className="transitive-item"
+                          key={`${dep.name}-${dep.version}-${index}`}
+                        >
+                          <div className="transitive-header">
+                            <div>
+                              <strong>{dep.name}</strong>{' '}
+                              <span className="transitive-version">
+                                {dep.version || 'N/A'}
+                              </span>
+                            </div>
+                            <div className="transitive-meta">
+                              <span
+                                className={`risk-badge ${(
+                                  dep.risk || 'unknown'
+                                ).toLowerCase()}`}
+                              >
+                                {dep.risk || 'unknown'}
+                              </span>
+                              <span className="transitive-count">
+                                {dep.total_vulnerabilities} vulnerabilit
+                                {dep.total_vulnerabilities === 1 ? 'y' : 'ies'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {dep.vulnerabilities?.length > 0 && (
+                            <div className="transitive-vuln-list">
+                              {dep.vulnerabilities.map((vuln, vulnIndex) => (
+                                <div
+                                  className="transitive-vuln"
+                                  key={`${vuln.id || 'vuln'}-${vulnIndex}`}
+                                >
+                                  <div className="transitive-vuln-top">
+                                    <strong>{vuln.id || 'Unknown ID'}</strong>
+                                    <span>
+                                      {vuln.severity || 'Unknown severity'}
+                                    </span>
+                                  </div>
+                                  <p>{vuln.summary || 'No summary available'}</p>
+                                  {vuln.fixed_version && (
+                                    <p className="transitive-fixed">
+                                      <strong>Fixed in:</strong>{' '}
+                                      {vuln.fixed_version}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </details>
+              )
+            })()}
           </div>
 
                     <div className="top-risks">

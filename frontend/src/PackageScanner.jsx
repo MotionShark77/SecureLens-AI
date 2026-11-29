@@ -244,32 +244,44 @@ function PackageScanner() {
 
           {result.vulnerabilities?.length > 0 && (
             <div className="package-section">
-              <h4>Vulnerability Details</h4>
+              <details className="package-details">
+                <summary>
+                  Vulnerability Details ({result.vulnerabilities.length})
+                </summary>
 
-              {result.vulnerabilities.map((vulnerability, index) => (
-                <div className="package-vulnerability" key={index}>
-                  <strong>{vulnerability.id || 'Unknown ID'}</strong>
-                  <span>{vulnerability.severity || 'Unknown severity'}</span>
-                  <p>{vulnerability.summary || 'No summary available'}</p>
-                  <p>{vulnerability.details || ''}</p>
+                <div className="package-details-list">
+                  {result.vulnerabilities.map((vulnerability, index) => (
+                    <div className="package-vulnerability" key={index}>
+                      <strong>{vulnerability.id || 'Unknown ID'}</strong>
+                      <span>{vulnerability.severity || 'Unknown severity'}</span>
+                      <p>{vulnerability.summary || 'No summary available'}</p>
+                      {vulnerability.details && <p>{vulnerability.details}</p>}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </details>
             </div>
           )}
 
           {result.remediation?.length > 0 && (
             <div className="package-section">
-              <h4>Recommended Remediation</h4>
+              <details className="package-details">
+                <summary>
+                  Recommended Remediation ({result.remediation.length})
+                </summary>
 
-              {result.remediation.map((item, index) => (
-                <div className="package-vulnerability" key={index}>
-                  <strong>{item.vulnerability_id}</strong>
-                  <p>{item.action}</p>
-                  {item.fixed_version && (
-                    <p>Fixed version: {item.fixed_version}</p>
-                  )}
+                <div className="package-details-list">
+                  {result.remediation.map((item, index) => (
+                    <div className="package-vulnerability" key={index}>
+                      <strong>{item.vulnerability_id}</strong>
+                      <p>{item.action}</p>
+                      {item.fixed_version && (
+                        <p>Fixed version: {item.fixed_version}</p>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </details>
             </div>
           )}
         </div>
