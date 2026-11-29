@@ -223,6 +223,53 @@ function PackageScanner() {
             </div>
           )}
 
+          {result.ml_assessment && (
+            <div className="package-section">
+              <div className="ml-assessment-header">
+                <h4>AI Risk Assessment (ML + SHAP)</h4>
+                <span
+                  className={`ml-prediction-badge ${
+                    result.ml_assessment.prediction === 'high_risk'
+                      ? 'high-risk'
+                      : 'low-risk'
+                  }`}
+                >
+                  {result.ml_assessment.prediction === 'high_risk'
+                    ? 'HIGH RISK'
+                    : 'LOW RISK'}{' '}
+                  ({result.ml_assessment.risk_probability}%)
+                </span>
+              </div>
+
+              {result.ml_assessment.top_factors?.length > 0 && (
+                <div className="ml-factors">
+                  {result.ml_assessment.top_factors.map((factor, index) => (
+                    <div className="ml-factor-item" key={index}>
+                      <div>
+                        <strong>{factor.feature}</strong>
+                        <span className="ml-factor-value">
+                          Value: {factor.value}
+                        </span>
+                      </div>
+                      <span
+                        className={`ml-factor-impact ${
+                          factor.direction === 'increases_risk'
+                            ? 'increases'
+                            : 'reduces'
+                        }`}
+                      >
+                        {factor.direction === 'increases_risk'
+                          ? 'Increases risk'
+                          : 'Reduces risk'}{' '}
+                        ({factor.impact > 0 ? `+${factor.impact}` : factor.impact})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {result.script_security && (
             <div className="package-section">
               <h4>Script Security</h4>

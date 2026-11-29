@@ -454,7 +454,8 @@ async def scan_package_for_ecosystem(
             "explanation": result.get("explanation", []),
             "remediation": result.get("remediation", []),
             "script_security": result.get("script_security"),
-            "vulnerabilities": result.get("vulnerabilities", [])
+            "vulnerabilities": result.get("vulnerabilities", []),
+            "ml_assessment": result.get("ml_assessment")
         }
 
     except HTTPException:

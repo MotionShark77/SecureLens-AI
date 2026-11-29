@@ -357,3 +357,76 @@
 .trust-risk.unknown {
   color: #9ca3af;
 }
+
+.ml-assessment-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.ml-assessment-header h4 {
+  margin: 0;
+}
+
+.ml-prediction-badge {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.ml-prediction-badge.low-risk {
+  color: #8ee6a8;
+  background: #173024;
+  border: 1px solid #2b5940;
+}
+
+.ml-prediction-badge.high-risk {
+  color: #ff8a8a;
+  background: #351e26;
+  border: 1px solid #5c2d3a;
+}
+
+.ml-factors {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ml-factor-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px;
+  background: #151922;
+  border: 1px solid #343b49;
+  border-radius: 7px;
+}
+
+.ml-factor-item strong {
+  color: #ffffff;
+  margin-right: 10px;
+}
+
+.ml-factor-value {
+  color: #9aa4b2;
+  font-size: 13px;
+}
+
+.ml-factor-impact {
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.ml-factor-impact.increases {
+  color: #ff8a8a;
+}
+
+.ml-factor-impact.reduces {
+  color: #8ee6a8;
+}

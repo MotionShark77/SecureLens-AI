@@ -615,6 +615,53 @@ function App() {
                           </div>
                         </div>
 
+                        {dependency.ml_assessment && (
+                          <div className="ml-summary-row">
+                            <p>
+                              <strong>ML Risk Probability:</strong>{' '}
+                              {dependency.ml_assessment.risk_probability}% (
+                              {dependency.ml_assessment.prediction === 'high_risk'
+                                ? 'High Risk'
+                                : 'Low Risk'}
+                              )
+                            </p>
+
+                            {dependency.ml_assessment.top_factors?.length > 0 && (
+                              <details className="ml-shap-details">
+                                <summary>AI Risk Factors (SHAP)</summary>
+                                <div className="ml-shap-list">
+                                  {dependency.ml_assessment.top_factors.map(
+                                    (factor, index) => (
+                                      <div className="ml-shap-item" key={index}>
+                                        <span>
+                                          <strong>{factor.feature}</strong> (
+                                          {factor.value})
+                                        </span>
+                                        <span
+                                          className={`ml-shap-impact ${
+                                            factor.direction === 'increases_risk'
+                                              ? 'increases'
+                                              : 'reduces'
+                                          }`}
+                                        >
+                                          {factor.direction === 'increases_risk'
+                                            ? 'Increases risk'
+                                            : 'Reduces risk'}{' '}
+                                          (
+                                          {factor.impact > 0
+                                            ? `+${factor.impact}`
+                                            : factor.impact}
+                                          )
+                                        </span>
+                                      </div>
+                                    )
+                                  )}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        )}
+
                         {dependency.explanation?.length > 0 && (
                           <details className="explanation">
                             <summary>Why this score?</summary>
