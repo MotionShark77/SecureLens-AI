@@ -84,7 +84,7 @@ function App() {
         setResult(data)
       }
     } catch (err) {
-      setError('Could not connect to the backend.')
+      setError(err.message || 'Could not connect to the backend.')
       console.error(err)
     }
 
@@ -95,7 +95,7 @@ function App() {
     <div className="app">
       <h1>SecureLens AI</h1>
 
-      <h2>AI-Powered Dependency Security Scanner</h2>
+      <h2>Software Supply Chain Dependency Security Analyzer</h2>
 
       <PackageScanner />
 
@@ -240,14 +240,13 @@ function App() {
             <h3>Lowest Trust Score Dependencies</h3>
 
             {result.dependencies
-              ?.slice()
-              .sort((a, b) => (a.trust_score ?? 0) - (b.trust_score ?? 0))
-              .slice(0, 5)
               ?.filter(
                 dependency =>
                   dependencyFilter === 'all' ||
                   dependency.type === dependencyFilter
               )
+              .sort((a, b) => (a.trust_score ?? 0) - (b.trust_score ?? 0))
+              .slice(0, 5)
               .map((dependency, index) => (
                 <div className="risk-item" key={index}>
                   <div>
@@ -281,8 +280,8 @@ function App() {
               <div className="recommendation">
                 <strong>High-severity vulnerabilities detected</strong>
                 <p>
-                  Review and remediate the {result.severity.high}
-                  high-severity vulnerability(s).
+                  Review and remediate the {result.severity.high} high-severity
+                  vulnerability(s).
                 </p>
               </div>
             )}
