@@ -223,6 +223,53 @@ function PackageScanner() {
             </div>
           )}
 
+          {result.ml_assessment && (
+            <div className="package-section">
+              <div className="ml-assessment-header">
+                <h4>AI Risk Assessment (ML + SHAP)</h4>
+                <span
+                  className={`ml-prediction-badge ${
+                    result.ml_assessment.prediction === 'high_risk'
+                      ? 'high-risk'
+                      : 'low-risk'
+                  }`}
+                >
+                  {result.ml_assessment.prediction === 'high_risk'
+                    ? 'HIGH RISK'
+                    : 'LOW RISK'}{' '}
+                  ({result.ml_assessment.risk_probability}%)
+                </span>
+              </div>
+
+              {result.ml_assessment.top_factors?.length > 0 && (
+                <div className="ml-factors">
+                  {result.ml_assessment.top_factors.map((factor, index) => (
+                    <div className="ml-factor-item" key={index}>
+                      <div>
+                        <strong>{factor.feature}</strong>
+                        <span className="ml-factor-value">
+                          Value: {factor.value}
+                        </span>
+                      </div>
+                      <span
+                        className={`ml-factor-impact ${
+                          factor.direction === 'increases_risk'
+                            ? 'increases'
+                            : 'reduces'
+                        }`}
+                      >
+                        {factor.direction === 'increases_risk'
+                          ? 'Increases risk'
+                          : 'Reduces risk'}{' '}
+                        ({factor.impact > 0 ? `+${factor.impact}` : factor.impact})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {result.script_security && (
             <div className="package-section">
               <h4>Script Security</h4>
@@ -244,32 +291,44 @@ function PackageScanner() {
 
           {result.vulnerabilities?.length > 0 && (
             <div className="package-section">
-              <h4>Vulnerability Details</h4>
+              <details className="package-details">
+                <summary>
+                  Vulnerability Details ({result.vulnerabilities.length})
+                </summary>
 
-              {result.vulnerabilities.map((vulnerability, index) => (
-                <div className="package-vulnerability" key={index}>
-                  <strong>{vulnerability.id || 'Unknown ID'}</strong>
-                  <span>{vulnerability.severity || 'Unknown severity'}</span>
-                  <p>{vulnerability.summary || 'No summary available'}</p>
-                  <p>{vulnerability.details || ''}</p>
+                <div className="package-details-list">
+                  {result.vulnerabilities.map((vulnerability, index) => (
+                    <div className="package-vulnerability" key={index}>
+                      <strong>{vulnerability.id || 'Unknown ID'}</strong>
+                      <span>{vulnerability.severity || 'Unknown severity'}</span>
+                      <p>{vulnerability.summary || 'No summary available'}</p>
+                      {vulnerability.details && <p>{vulnerability.details}</p>}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </details>
             </div>
           )}
 
           {result.remediation?.length > 0 && (
             <div className="package-section">
-              <h4>Recommended Remediation</h4>
+              <details className="package-details">
+                <summary>
+                  Recommended Remediation ({result.remediation.length})
+                </summary>
 
-              {result.remediation.map((item, index) => (
-                <div className="package-vulnerability" key={index}>
-                  <strong>{item.vulnerability_id}</strong>
-                  <p>{item.action}</p>
-                  {item.fixed_version && (
-                    <p>Fixed version: {item.fixed_version}</p>
-                  )}
+                <div className="package-details-list">
+                  {result.remediation.map((item, index) => (
+                    <div className="package-vulnerability" key={index}>
+                      <strong>{item.vulnerability_id}</strong>
+                      <p>{item.action}</p>
+                      {item.fixed_version && (
+                        <p>Fixed version: {item.fixed_version}</p>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </details>
             </div>
           )}
         </div>

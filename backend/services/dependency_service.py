@@ -15,6 +15,7 @@ from services.scoring_service import (
 from services.remediation_service import generate_remediation
 from services.script_security_service import analyze_scripts
 from services.dependency_graph_service import DependencyGraphResolver
+from services.ml_service import predict_package_risk
 
 
 def _get_osv_ecosystem(ecosystem):
@@ -226,7 +227,7 @@ async def _scan_direct_dependencies(
 
         remediation = generate_remediation(vulnerabilities)
 
-        results.append({
+        package_result = {
             "name": package_name,
             "version": version,
             "resolved_version": resolved_version,
@@ -252,7 +253,9 @@ async def _scan_direct_dependencies(
             "total_vulnerabilities": len(vulnerabilities),
             **counts,
             "vulnerabilities": vulnerabilities
-        })
+        }
+        package_result["ml_assessment"] = predict_package_risk(package_result)
+        results.append(package_result)
 
     return results
 

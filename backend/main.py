@@ -1,8 +1,10 @@
 from fastapi import FastAPI,UploadFile,File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+import asyncio
 import json
 import re
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
+from defusedxml.common import DefusedXmlException
 from services.npm_service import get_package,get_package_version
 from services.security_service import analyze_package
 from services.vulnerability_service import get_vulnerabilities
@@ -17,6 +19,7 @@ from services.scoring_service import (
 )
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
+from services.sbom_service import generate_cyclonedx_sbom
 from services.ecosystem_service import (get_package_for_ecosystem,get_package_version_for_ecosystem)
 from services.pypi_service import (
     get_package as get_pypi_package,
@@ -58,6 +61,11 @@ app.add_middleware(
 @app.get("/")
 def home():
     return {"message": "SecureLens AI Backend Running"}
+
+
+@app.post("/export/sbom")
+def export_sbom(scan_result: dict):
+    return generate_cyclonedx_sbom(scan_result)
 
 
 @app.get("/package/generic/{package_name:path}")
@@ -452,7 +460,8 @@ async def scan_package_for_ecosystem(
             "explanation": result.get("explanation", []),
             "remediation": result.get("remediation", []),
             "script_security": result.get("script_security"),
-            "vulnerabilities": result.get("vulnerabilities", [])
+            "vulnerabilities": result.get("vulnerabilities", []),
+            "ml_assessment": result.get("ml_assessment")
         }
 
     except HTTPException:
@@ -712,7 +721,7 @@ async def upload_package(
 
         try:
             root = ET.fromstring(text_content)
-        except ET.ParseError:
+        except (ET.ParseError, DefusedXmlException):
             raise HTTPException(
                 status_code=400,
                 detail="Invalid Maven POM XML"
@@ -1045,6 +1054,7 @@ async def upload_package(
     }.get(ecosystem)
 
     if osv_ecosystem:
+        transitive_targets = []
         for node_id, node in dependency_graph.get("nodes", {}).items():
             package_name = node.get("name")
             package_version = node.get("version")
@@ -1076,14 +1086,34 @@ async def upload_package(
             if not node_osv_ecosystem:
                 continue
 
+            transitive_targets.append((
+                node_id,
+                package_name,
+                package_version,
+                node_ecosystem,
+                node_osv_ecosystem
+            ))
+
+        semaphore = asyncio.Semaphore(10)
+
+        async def _scan_transitive_target(target):
+            (
+                node_id,
+                package_name,
+                package_version,
+                node_ecosystem,
+                node_osv_ecosystem
+            ) = target
+
             try:
-                vulnerabilities = await get_vulnerabilities(
-                    package_name,
-                    package_version,
-                    ecosystem=node_osv_ecosystem
-                )
+                async with semaphore:
+                    vulnerabilities = await get_vulnerabilities(
+                        package_name,
+                        package_version,
+                        ecosystem=node_osv_ecosystem
+                    )
             except Exception:
-                transitive_dependencies.append({
+                return ({
                     "name": package_name,
                     "version": package_version,
                     "ecosystem": node_ecosystem,
@@ -1097,8 +1127,7 @@ async def upload_package(
                     "unknown": 0,
                     "vulnerabilities": [],
                     "error": "Unable to retrieve vulnerability information."
-                })
-                continue
+                }, None)
 
             counts = {
                 "critical": 0,
@@ -1136,7 +1165,7 @@ async def upload_package(
             else:
                 node_risk = "safe"
 
-            transitive_dependencies.append({
+            return ({
                 "name": package_name,
                 "version": package_version,
                 "ecosystem": node_ecosystem,
@@ -1145,10 +1174,17 @@ async def upload_package(
                 "total_vulnerabilities": len(vulnerabilities),
                 **counts,
                 "vulnerabilities": vulnerabilities
-            })
+            }, counts)
 
-            for severity, count in counts.items():
-                transitive_counts[severity] += count
+        if transitive_targets:
+            scan_results = await asyncio.gather(
+                *(_scan_transitive_target(target) for target in transitive_targets)
+            )
+            for item, counts in scan_results:
+                transitive_dependencies.append(item)
+                if counts:
+                    for severity, count in counts.items():
+                        transitive_counts[severity] += count
 
     for result in results:
         result["type"] = all_dependencies[

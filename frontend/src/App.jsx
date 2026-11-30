@@ -6,6 +6,7 @@ function App() {
   const [file, setFile] = useState(null)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [sbomLoading, setSbomLoading] = useState(false)
   const [error, setError] = useState('')
   const [showDetails, setShowDetails] = useState(false)
   const [dependencyFilter, setDependencyFilter] = useState('all')
@@ -91,19 +92,68 @@ function App() {
     setLoading(false)
   }
 
+  const triggerJsonDownload = (payload, filename) => {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json'
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }
+
+  const exportJsonReport = () => {
+    if (!result) return
+    const ecosystem = (result.project?.ecosystem || 'project').toLowerCase()
+    triggerJsonDownload(result, `securelens-report-${ecosystem}.json`)
+  }
+
+  const downloadCycloneDxSbom = async () => {
+    if (!result) return
+    setSbomLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch('http://127.0.0.1:8000/export/sbom', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(result)
+      })
+
+      const sbom = await response.json()
+
+      if (!response.ok) {
+        throw new Error(sbom.detail || 'SBOM export failed.')
+      }
+
+      const ecosystem = (result.project?.ecosystem || 'project').toLowerCase()
+      triggerJsonDownload(sbom, `securelens-sbom-${ecosystem}.json`)
+    } catch (err) {
+      setError(err.message || 'Could not export CycloneDX SBOM.')
+      console.error(err)
+    } finally {
+      setSbomLoading(false)
+    }
+  }
+
   return (
     <div className="app">
       <h1>SecureLens AI</h1>
 
       <h2>Software Supply Chain Dependency Security Analyzer</h2>
 
-      <PackageScanner />
-
       <h3>Scan Your Project</h3>
 
       <p>
         Upload your project configuration file to scan dependencies for known vulnerabilities.
-        Supported formats: `package.json`, `requirements.txt`, and `pom.xml`.
+        Supported formats: <code>package.json</code>, <code>requirements.txt</code>, and{' '}
+        <code>pom.xml</code>.
       </p>
 
       <input
@@ -124,7 +174,26 @@ function App() {
 
       {result && (
         <div className="result">
-          <h2>Security Summary</h2>
+          <div className="result-header">
+            <h2>Security Summary</h2>
+            <div className="export-actions">
+              <button
+                type="button"
+                className="export-btn"
+                onClick={exportJsonReport}
+              >
+                Export JSON Report
+              </button>
+              <button
+                type="button"
+                className="export-btn export-btn-secondary"
+                onClick={downloadCycloneDxSbom}
+                disabled={sbomLoading}
+              >
+                {sbomLoading ? 'Generating SBOM...' : 'Download CycloneDX SBOM'}
+              </button>
+            </div>
+          </div>
 
           <div className="summary">
             <div className="card">
@@ -232,6 +301,83 @@ function App() {
                     <strong>{result.unresolved_dependencies?.length ?? 0}</strong>
                   </div>
                 </div>
+              )
+            })()}
+
+            {(() => {
+              const vulnerableTransitive = (
+                result.transitive_analysis?.dependencies || []
+              ).filter(dep => (dep.total_vulnerabilities ?? 0) > 0)
+
+              return (
+                <details className="transitive-vulnerabilities">
+                  <summary>
+                    Transitive Vulnerabilities ({vulnerableTransitive.length}{' '}
+                    vulnerable package{vulnerableTransitive.length === 1 ? '' : 's'})
+                  </summary>
+
+                  {vulnerableTransitive.length === 0 ? (
+                    <p className="transitive-empty">
+                      No vulnerable transitive dependencies detected.
+                    </p>
+                  ) : (
+                    <div className="transitive-list">
+                      {vulnerableTransitive.map((dep, index) => (
+                        <div
+                          className="transitive-item"
+                          key={`${dep.name}-${dep.version}-${index}`}
+                        >
+                          <div className="transitive-header">
+                            <div>
+                              <strong>{dep.name}</strong>{' '}
+                              <span className="transitive-version">
+                                {dep.version || 'N/A'}
+                              </span>
+                            </div>
+                            <div className="transitive-meta">
+                              <span
+                                className={`risk-badge ${(
+                                  dep.risk || 'unknown'
+                                ).toLowerCase()}`}
+                              >
+                                {dep.risk || 'unknown'}
+                              </span>
+                              <span className="transitive-count">
+                                {dep.total_vulnerabilities} vulnerabilit
+                                {dep.total_vulnerabilities === 1 ? 'y' : 'ies'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {dep.vulnerabilities?.length > 0 && (
+                            <div className="transitive-vuln-list">
+                              {dep.vulnerabilities.map((vuln, vulnIndex) => (
+                                <div
+                                  className="transitive-vuln"
+                                  key={`${vuln.id || 'vuln'}-${vulnIndex}`}
+                                >
+                                  <div className="transitive-vuln-top">
+                                    <strong>{vuln.id || 'Unknown ID'}</strong>
+                                    <span>
+                                      {vuln.severity || 'Unknown severity'}
+                                    </span>
+                                  </div>
+                                  <p>{vuln.summary || 'No summary available'}</p>
+                                  {vuln.fixed_version && (
+                                    <p className="transitive-fixed">
+                                      <strong>Fixed in:</strong>{' '}
+                                      {vuln.fixed_version}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </details>
               )
             })()}
           </div>
@@ -538,6 +684,53 @@ function App() {
                           </div>
                         </div>
 
+                        {dependency.ml_assessment && (
+                          <div className="ml-summary-row">
+                            <p>
+                              <strong>ML Risk Probability:</strong>{' '}
+                              {dependency.ml_assessment.risk_probability}% (
+                              {dependency.ml_assessment.prediction === 'high_risk'
+                                ? 'High Risk'
+                                : 'Low Risk'}
+                              )
+                            </p>
+
+                            {dependency.ml_assessment.top_factors?.length > 0 && (
+                              <details className="ml-shap-details">
+                                <summary>AI Risk Factors (SHAP)</summary>
+                                <div className="ml-shap-list">
+                                  {dependency.ml_assessment.top_factors.map(
+                                    (factor, index) => (
+                                      <div className="ml-shap-item" key={index}>
+                                        <span>
+                                          <strong>{factor.feature}</strong> (
+                                          {factor.value})
+                                        </span>
+                                        <span
+                                          className={`ml-shap-impact ${
+                                            factor.direction === 'increases_risk'
+                                              ? 'increases'
+                                              : 'reduces'
+                                          }`}
+                                        >
+                                          {factor.direction === 'increases_risk'
+                                            ? 'Increases risk'
+                                            : 'Reduces risk'}{' '}
+                                          (
+                                          {factor.impact > 0
+                                            ? `+${factor.impact}`
+                                            : factor.impact}
+                                          )
+                                        </span>
+                                      </div>
+                                    )
+                                  )}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        )}
+
                         {dependency.explanation?.length > 0 && (
                           <details className="explanation">
                             <summary>Why this score?</summary>
@@ -637,6 +830,8 @@ function App() {
           )}
         </div>
       )}
+
+      <PackageScanner />
     </div>
   )
 }
