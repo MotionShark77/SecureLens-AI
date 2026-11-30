@@ -152,8 +152,8 @@ function App() {
 
       <p>
         Upload your project configuration file to scan dependencies for known vulnerabilities.
-        Supported formats: <code>package.json</code>, <code>requirements.txt</code>, and{' '}
-        <code>pom.xml</code>.
+        Supported formats: <code>package.json</code>, <code>package-lock.json</code>,{' '}
+        <code>requirements.txt</code>, and <code>pom.xml</code>.
       </p>
 
       <input

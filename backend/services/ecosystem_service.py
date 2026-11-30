@@ -83,3 +83,17 @@ async def get_downloads_for_ecosystem(
     raise ValueError(
         f"Unsupported ecosystem: {ecosystem}"
     )
+
+
+def detect_ecosystem_from_filename(filename: str) -> str | None:
+    """Detect the package ecosystem from a manifest or lockfile filename."""
+    lowered = (filename or "").strip().lower()
+    basename = lowered.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+
+    if basename in {"package.json", "package-lock.json"} or lowered.endswith(".json"):
+        return "npm"
+    if lowered.endswith(".txt"):
+        return "pypi"
+    if lowered.endswith(".xml"):
+        return "maven"
+    return None
