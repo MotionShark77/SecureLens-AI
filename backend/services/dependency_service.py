@@ -1,3 +1,5 @@
+import json
+
 from services.ecosystem_service import (
     get_package_version_for_ecosystem,
     get_downloads_for_ecosystem
@@ -399,4 +401,135 @@ async def scan_dependencies_with_graph(dependencies, ecosystem="npm"):
             "severity": transitive_counts,
             "dependencies": transitive_results
         }
+    }
+
+
+def parse_package_lock(text_content: str) -> dict:
+    """Parse npm package-lock.json (v1, v2, or v3) into exact pinned dependencies."""
+    try:
+        lock_data = json.loads(text_content)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Invalid JSON in package-lock.json") from exc
+
+    if not isinstance(lock_data, dict):
+        raise ValueError("package-lock.json must contain a JSON object")
+
+    lockfile_version = lock_data.get("lockfileVersion")
+    dependencies: dict[str, dict] = {}
+    unresolved_dependencies: list[dict] = []
+
+    if lockfile_version in (2, 3) or (
+        lockfile_version is None and isinstance(lock_data.get("packages"), dict)
+    ):
+        packages = lock_data.get("packages")
+        if not isinstance(packages, dict):
+            raise ValueError(
+                "package-lock.json v2/v3 must contain a 'packages' object"
+            )
+
+        root_pkg = packages.get("")
+        if root_pkg is None:
+            root_pkg = {}
+        if not isinstance(root_pkg, dict):
+            raise ValueError(
+                "Invalid root package entry in package-lock.json"
+            )
+
+        project_name = root_pkg.get("name") or lock_data.get("name") or "Unnamed Project"
+        if not isinstance(project_name, str):
+            raise ValueError("Package name must be a string")
+
+        prod_deps = root_pkg.get("dependencies") or {}
+        dev_deps = root_pkg.get("devDependencies") or {}
+
+        if not isinstance(prod_deps, dict):
+            raise ValueError("dependencies must be a JSON object")
+        if not isinstance(dev_deps, dict):
+            raise ValueError("devDependencies must be a JSON object")
+
+        legacy_deps = lock_data.get("dependencies")
+        if not isinstance(legacy_deps, dict):
+            legacy_deps = {}
+
+        def _resolve_v2_v3(dep_map: dict, dep_type: str) -> None:
+            for dep_name in dep_map:
+                if not isinstance(dep_name, str):
+                    raise ValueError("Dependency names must be strings")
+
+                pkg_entry = packages.get(f"node_modules/{dep_name}")
+                version = None
+                if isinstance(pkg_entry, dict):
+                    version = pkg_entry.get("version")
+
+                if (not isinstance(version, str) or not version.strip()) and isinstance(
+                    legacy_deps.get(dep_name), dict
+                ):
+                    version = legacy_deps[dep_name].get("version")
+
+                if not isinstance(version, str) or not version.strip():
+                    unresolved_dependencies.append({
+                        "name": dep_name,
+                        "reason": "Exact version not found in lockfile",
+                    })
+                    continue
+
+                dependencies[dep_name] = {
+                    "version": version.strip(),
+                    "type": dep_type,
+                    "is_lockfile": True,
+                    "resolution_source": "lockfile",
+                }
+
+        _resolve_v2_v3(prod_deps, "production")
+        _resolve_v2_v3(dev_deps, "development")
+
+    elif lockfile_version == 1 or (
+        lockfile_version is None and isinstance(lock_data.get("dependencies"), dict)
+    ):
+        deps = lock_data.get("dependencies")
+        if not isinstance(deps, dict):
+            raise ValueError(
+                "package-lock.json v1 must contain a 'dependencies' object"
+            )
+
+        project_name = lock_data.get("name") or "Unnamed Project"
+        if not isinstance(project_name, str):
+            raise ValueError("Package name must be a string")
+
+        for dep_name, dep_info in deps.items():
+            if not isinstance(dep_name, str):
+                raise ValueError("Dependency names must be strings")
+            if not isinstance(dep_info, dict):
+                raise ValueError(
+                    f"Invalid dependency entry for '{dep_name}' in package-lock.json"
+                )
+
+            version = dep_info.get("version")
+            if not isinstance(version, str) or not version.strip():
+                unresolved_dependencies.append({
+                    "name": dep_name,
+                    "reason": "Exact version not found in lockfile",
+                })
+                continue
+
+            dep_type = "development" if dep_info.get("dev") else "production"
+            dependencies[dep_name] = {
+                "version": version.strip(),
+                "type": dep_type,
+                "is_lockfile": True,
+                "resolution_source": "lockfile",
+            }
+
+    else:
+        raise ValueError(
+            f"Unsupported package-lock.json lockfileVersion: {lockfile_version}"
+        )
+
+    return {
+        "project_name": project_name,
+        "ecosystem": "npm",
+        "is_lockfile": True,
+        "resolution_source": "lockfile",
+        "dependencies": dependencies,
+        "unresolved_dependencies": unresolved_dependencies,
     }

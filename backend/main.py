@@ -11,7 +11,8 @@ from services.vulnerability_service import get_vulnerabilities
 from services.dependency_service import (
     scan_dependencies,
     scan_dependencies_with_graph,
-    scan_dependencies_with_existing_graph
+    scan_dependencies_with_existing_graph,
+    parse_package_lock
 )
 from services.scoring_service import (
     calculate_dependency_health_score,
@@ -20,7 +21,11 @@ from services.scoring_service import (
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
 from services.sbom_service import generate_cyclonedx_sbom
-from services.ecosystem_service import (get_package_for_ecosystem,get_package_version_for_ecosystem)
+from services.ecosystem_service import (
+    get_package_for_ecosystem,
+    get_package_version_for_ecosystem,
+    detect_ecosystem_from_filename
+)
 from services.pypi_service import (
     get_package as get_pypi_package,
     get_package_version as get_pypi_package_version
@@ -554,13 +559,13 @@ async def upload_package(
     detail: bool = False
 ):
     filename = (file.filename or "").lower()
+    basename = filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    ecosystem = detect_ecosystem_from_filename(filename)
 
-    if not filename.endswith(
-        (".json", ".txt", ".xml")
-    ):
+    if ecosystem is None:
         raise HTTPException(
             status_code=400,
-            detail="Supported files: package.json, requirements.txt, pom.xml"
+            detail="Supported files: package.json, package-lock.json, requirements.txt, pom.xml"
         )
 
     content = await file.read(MAX_UPLOAD_SIZE + 1)
@@ -579,13 +584,26 @@ async def upload_package(
             detail="File must use UTF-8 encoding"
         )
 
-    ecosystem = None
     project_name = "Unnamed Project"
     all_dependencies = {}
     unresolved_dependencies = []
+    is_lockfile = False
 
-    if filename.endswith(".json"):
-        ecosystem = "npm"
+    if basename == "package-lock.json":
+        is_lockfile = True
+        try:
+            lock_parsed = parse_package_lock(text_content)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=str(exc)
+            )
+
+        project_name = lock_parsed["project_name"]
+        all_dependencies = lock_parsed["dependencies"]
+        unresolved_dependencies = lock_parsed["unresolved_dependencies"]
+
+    elif ecosystem == "npm":
 
         try:
             package_data = json.loads(text_content)
@@ -661,8 +679,7 @@ async def upload_package(
                 "type": "development"
             }
 
-    elif filename.endswith(".txt"):
-        ecosystem = "pypi"
+    elif ecosystem == "pypi":
 
         for line in text_content.splitlines():
             line = line.strip()
@@ -1280,6 +1297,10 @@ async def upload_package(
             "dependencies": transitive_dependencies
         }
     }
+
+    if is_lockfile:
+        response["project"]["is_lockfile"] = True
+        response["project"]["resolution_source"] = "lockfile"
 
     if detail:
         response["dependencies"] = results
