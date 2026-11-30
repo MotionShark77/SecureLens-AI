@@ -619,65 +619,90 @@ async def upload_package(
                 detail="package.json must contain a JSON object"
             )
 
-        project_name = package_data.get(
-            "name",
-            "Unnamed Project"
+        is_lockfile_payload = (
+            "lockfileVersion" in package_data
+            or (
+                isinstance(package_data.get("packages"), dict)
+                and (
+                    "" in package_data["packages"]
+                    or "name" in package_data
+                )
+            )
         )
 
-        if not isinstance(project_name, str):
-            raise HTTPException(
-                status_code=400,
-                detail="Package name must be a string"
-            )
-
-        dependencies = package_data.get(
-            "dependencies",
-            {}
-        )
-        dev_dependencies = package_data.get(
-            "devDependencies",
-            {}
-        )
-
-        if not isinstance(dependencies, dict):
-            raise HTTPException(
-                status_code=400,
-                detail="dependencies must be a JSON object"
-            )
-
-        if not isinstance(dev_dependencies, dict):
-            raise HTTPException(
-                status_code=400,
-                detail="devDependencies must be a JSON object"
-            )
-
-        for dependency_name, version in {
-            **dependencies,
-            **dev_dependencies
-        }.items():
-            if not isinstance(dependency_name, str):
+        if is_lockfile_payload:
+            is_lockfile = True
+            try:
+                lock_parsed = parse_package_lock(text_content)
+            except ValueError as exc:
                 raise HTTPException(
                     status_code=400,
-                    detail="Dependency names must be strings"
+                    detail=str(exc)
                 )
 
-            if not isinstance(version, str):
+            project_name = lock_parsed["project_name"]
+            all_dependencies = lock_parsed["dependencies"]
+            unresolved_dependencies = lock_parsed["unresolved_dependencies"]
+        else:
+            project_name = package_data.get(
+                "name",
+                "Unnamed Project"
+            )
+
+            if not isinstance(project_name, str):
                 raise HTTPException(
                     status_code=400,
-                    detail="Dependency versions must be strings"
+                    detail="Package name must be a string"
                 )
 
-        for name, version in dependencies.items():
-            all_dependencies[name] = {
-                "version": version,
-                "type": "production"
-            }
+            dependencies = package_data.get(
+                "dependencies",
+                {}
+            )
+            dev_dependencies = package_data.get(
+                "devDependencies",
+                {}
+            )
 
-        for name, version in dev_dependencies.items():
-            all_dependencies[name] = {
-                "version": version,
-                "type": "development"
-            }
+            if not isinstance(dependencies, dict):
+                raise HTTPException(
+                    status_code=400,
+                    detail="dependencies must be a JSON object"
+                )
+
+            if not isinstance(dev_dependencies, dict):
+                raise HTTPException(
+                    status_code=400,
+                    detail="devDependencies must be a JSON object"
+                )
+
+            for dependency_name, version in {
+                **dependencies,
+                **dev_dependencies
+            }.items():
+                if not isinstance(dependency_name, str):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Dependency names must be strings"
+                    )
+
+                if not isinstance(version, str):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Dependency versions must be strings"
+                    )
+
+            for name, version in dependencies.items():
+                all_dependencies[name] = {
+                    "version": version,
+                    "type": "production"
+                }
+
+            for name, version in dev_dependencies.items():
+                all_dependencies[name] = {
+                    "version": version,
+                    "type": "development"
+                }
 
     elif ecosystem == "pypi":
 

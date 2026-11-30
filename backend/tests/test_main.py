@@ -1302,3 +1302,113 @@ def test_upload_pom_rejects_xxe_dtd():
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid Maven POM XML"
+
+
+def test_upload_test_project_json_runs_full_scan(monkeypatch):
+    async def mock_scan_dependencies(dependencies, ecosystem="npm"):
+        assert ecosystem == "npm"
+        assert "lodash" in dependencies
+        assert "express" in dependencies
+
+        return [
+            {
+                "name": "lodash",
+                "version": "^4.17.20",
+                "resolved_version": "4.17.20",
+                "has_repository": True,
+                "has_maintainers": True,
+                "risk": "high",
+                "trust_score": 65.0,
+                "trust_risk": "moderate",
+                "vulnerability_score": 50.0,
+                "maintenance_score": 80.0,
+                "maintenance_evidence_completeness": 100.0,
+                "popularity_score": 95.0,
+                "dependency_health_score": 85.0,
+                "total_vulnerabilities": 1,
+                "critical": 0,
+                "high": 1,
+                "moderate": 0,
+                "low": 0,
+                "unknown": 0,
+                "vulnerabilities": [
+                    {
+                        "id": "GHSA-35jh-r3h4-6jhm",
+                        "severity": "high",
+                    }
+                ],
+                "remediation": [],
+            },
+            {
+                "name": "express",
+                "version": "^4.18.2",
+                "resolved_version": "4.18.2",
+                "has_repository": True,
+                "has_maintainers": True,
+                "risk": "safe",
+                "trust_score": 92.0,
+                "trust_risk": "low",
+                "vulnerability_score": 100.0,
+                "maintenance_score": 85.0,
+                "maintenance_evidence_completeness": 100.0,
+                "popularity_score": 98.0,
+                "dependency_health_score": 90.0,
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "unknown": 0,
+                "vulnerabilities": [],
+                "remediation": [],
+            },
+        ]
+
+    async def mock_graph_build(self, dependencies, ecosystem="npm"):
+        assert ecosystem == "npm"
+        return {
+            "roots": ["npm:lodash@4.17.20", "npm:express@4.18.2"],
+            "nodes": {
+                "npm:lodash@4.17.20": {"name": "lodash", "version": "4.17.20", "ecosystem": "npm"},
+                "npm:express@4.18.2": {"name": "express", "version": "4.18.2", "ecosystem": "npm"},
+            },
+            "unresolved": [],
+            "metrics": {},
+        }
+
+    async def mock_get_vulnerabilities(name, version, ecosystem="npm"):
+        return []
+
+    monkeypatch.setattr("main.scan_dependencies", mock_scan_dependencies)
+    monkeypatch.setattr("main.DependencyGraphResolver.build", mock_graph_build)
+    monkeypatch.setattr("main.get_vulnerabilities", mock_get_vulnerabilities)
+
+    test_project_json = json.dumps({
+        "name": "test-project",
+        "version": "1.0.0",
+        "dependencies": {
+            "lodash": "^4.17.20",
+            "express": "^4.18.2",
+        },
+    })
+
+    response = client.post(
+        "/upload-package?detail=true",
+        files={
+            "file": (
+                "test_project.json",
+                test_project_json,
+                "application/json",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["project"]["ecosystem"] == "npm"
+    assert data["project"]["total_dependencies"] == 2
+    assert data["project"]["total_vulnerabilities"] == 1
+    assert data["project"]["risk"] == "high"
+    assert data["project"]["trust_score"] > 0
+    assert data["project"]["confidence"] > 0
+    assert len(data["dependency_graph"]["nodes"]) == 2

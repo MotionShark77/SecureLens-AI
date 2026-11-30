@@ -167,3 +167,65 @@ def test_upload_package_lock_runs_scan_with_pinned_versions(monkeypatch):
     assert data["project"]["name"] == "lock-test"
     assert data["project"]["is_lockfile"] is True
     assert data["project"]["resolution_source"] == "lockfile"
+
+
+def test_upload_custom_named_lockfile_runs_lockfile_parser(monkeypatch):
+    captured = {}
+
+    async def mock_scan_dependencies(dependency_versions, ecosystem="npm"):
+        captured["dependency_versions"] = dependency_versions
+        captured["ecosystem"] = ecosystem
+        return [
+            {
+                "name": "lodash",
+                "version": "4.17.21",
+                "resolved_version": "4.17.21",
+                "risk": "safe",
+                "trust_score": 90,
+                "total_vulnerabilities": 0,
+                "critical": 0,
+                "high": 0,
+                "moderate": 0,
+                "low": 0,
+                "unknown": 0,
+                "vulnerabilities": [],
+                "remediation": [],
+            }
+        ]
+
+    async def mock_graph_build(self, dependency_versions, ecosystem="npm"):
+        return {"roots": [], "nodes": {}, "unresolved": [], "metrics": {}}
+
+    monkeypatch.setattr("main.scan_dependencies", mock_scan_dependencies)
+    monkeypatch.setattr("main.DependencyGraphResolver.build", mock_graph_build)
+
+    lock_payload = {
+        "name": "custom-lock-test",
+        "lockfileVersion": 3,
+        "packages": {
+            "": {
+                "name": "custom-lock-test",
+                "dependencies": {"lodash": "^4.17.0"},
+            },
+            "node_modules/lodash": {"version": "4.17.21"},
+        },
+    }
+
+    response = client.post(
+        "/upload-package?detail=true",
+        files={
+            "file": (
+                "dummy-lock.json",
+                json.dumps(lock_payload).encode("utf-8"),
+                "application/json",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert captured["ecosystem"] == "npm"
+    assert captured["dependency_versions"] == {"lodash": "4.17.21"}
+    data = response.json()
+    assert data["project"]["name"] == "custom-lock-test"
+    assert data["project"]["is_lockfile"] is True
+    assert data["project"]["resolution_source"] == "lockfile"
