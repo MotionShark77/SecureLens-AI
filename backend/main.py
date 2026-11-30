@@ -19,6 +19,7 @@ from services.scoring_service import (
 )
 from services.project_service import calculate_project_score
 from services.priority_service import calculate_remediation_priority
+from services.sbom_service import generate_cyclonedx_sbom
 from services.ecosystem_service import (get_package_for_ecosystem,get_package_version_for_ecosystem)
 from services.pypi_service import (
     get_package as get_pypi_package,
@@ -60,6 +61,11 @@ app.add_middleware(
 @app.get("/")
 def home():
     return {"message": "SecureLens AI Backend Running"}
+
+
+@app.post("/export/sbom")
+def export_sbom(scan_result: dict):
+    return generate_cyclonedx_sbom(scan_result)
 
 
 @app.get("/package/generic/{package_name:path}")

@@ -6,6 +6,7 @@ function App() {
   const [file, setFile] = useState(null)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [sbomLoading, setSbomLoading] = useState(false)
   const [error, setError] = useState('')
   const [showDetails, setShowDetails] = useState(false)
   const [dependencyFilter, setDependencyFilter] = useState('all')
@@ -91,6 +92,56 @@ function App() {
     setLoading(false)
   }
 
+  const triggerJsonDownload = (payload, filename) => {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json'
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }
+
+  const exportJsonReport = () => {
+    if (!result) return
+    const ecosystem = (result.project?.ecosystem || 'project').toLowerCase()
+    triggerJsonDownload(result, `securelens-report-${ecosystem}.json`)
+  }
+
+  const downloadCycloneDxSbom = async () => {
+    if (!result) return
+    setSbomLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch('http://127.0.0.1:8000/export/sbom', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(result)
+      })
+
+      const sbom = await response.json()
+
+      if (!response.ok) {
+        throw new Error(sbom.detail || 'SBOM export failed.')
+      }
+
+      const ecosystem = (result.project?.ecosystem || 'project').toLowerCase()
+      triggerJsonDownload(sbom, `securelens-sbom-${ecosystem}.json`)
+    } catch (err) {
+      setError(err.message || 'Could not export CycloneDX SBOM.')
+      console.error(err)
+    } finally {
+      setSbomLoading(false)
+    }
+  }
+
   return (
     <div className="app">
       <h1>SecureLens AI</h1>
@@ -123,7 +174,26 @@ function App() {
 
       {result && (
         <div className="result">
-          <h2>Security Summary</h2>
+          <div className="result-header">
+            <h2>Security Summary</h2>
+            <div className="export-actions">
+              <button
+                type="button"
+                className="export-btn"
+                onClick={exportJsonReport}
+              >
+                Export JSON Report
+              </button>
+              <button
+                type="button"
+                className="export-btn export-btn-secondary"
+                onClick={downloadCycloneDxSbom}
+                disabled={sbomLoading}
+              >
+                {sbomLoading ? 'Generating SBOM...' : 'Download CycloneDX SBOM'}
+              </button>
+            </div>
+          </div>
 
           <div className="summary">
             <div className="card">

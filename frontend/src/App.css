@@ -81,6 +81,49 @@ button:disabled {
   margin-bottom: 30px;
 }
 
+.result-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 30px;
+}
+
+.result-header h2 {
+  margin: 0;
+}
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.export-btn {
+  margin: 0;
+  padding: 9px 16px;
+  font-size: 14px;
+  border-radius: 7px;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.export-btn:hover {
+  background: #1d4ed8;
+}
+
+.export-btn-secondary {
+  background: #202632;
+  border: 1px solid #3b82f6;
+  color: #93c5fd;
+}
+
+.export-btn-secondary:hover {
+  background: #293244;
+  color: #ffffff;
+}
+
 .summary {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
